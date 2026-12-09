@@ -1,6 +1,6 @@
 # Functional Specification: Weather Station Frontend
 
-**Version:** 1.0.5
+**Version:** 1.0.6
 
 ## Document Control
 
@@ -14,6 +14,7 @@
 | 1.0.3   | 2026-11-25 | Station page: chart grid lines at round values, so a point lies at the height of the value its label shows, as on station v2.8.2 (station FR-8.4); the footer as a list of labelled lines aligned to the left, with the label above its text on a phone (FR-4.2 changed). |
 | 1.0.4   | 2026-11-25 | The pages link their style sheet, scripts and icon with the frontend version as a query (`/static/style.css?v=1.0.4`), so a browser that keeps an older copy loads the new files after a release; Chrome showed the v1.0.3 footer with the v1.0.2 style sheet until a forced reload (FR-4.8 changed). |
 | 1.0.5   | 2026-11-25 | Station page: the chart cursor shows its value with two decimals (`26.17 °C`), so the label matches the height of its dot, as on station v2.8.3 (station FR-8.7; FR-4.2 changed). |
+| 1.0.6   | 2026-12-09 | Overview and station page: values with two decimals (`23.45 °C`, `1013.25 hPa`), as the chart cursor and as station v2.8.5 (FR-4.5 changed). |
 
 ### Requirement Markers
 *   **`[PROPOSED]`**: The requirement is new and not implemented yet.
@@ -129,7 +130,7 @@ The layout has two levels: the **overview** (`/`) with one card per station, and
     *   **no data** (amber dot): the latest `status` is `online`, but no reading arrived within that time (e.g. sensor error, station FR-6.2);
     *   **offline** (grey ring): the latest `status` is `offline` (the last will of the station, station FR-6.7), with `last seen <age>` from the latest message of any kind.
     The cards of a station that is not online are shown greyed, with the last values and their age. A station without any `status` message yet counts as online while its readings are recent.
-*   **FR-4.5** [v1.0.0]: Values MUST be shown with the precision of the station page: one decimal for temperature, humidity, dew point and pressure; the tendency with one decimal and its class, e.g. `↓ -1.8 hPa in 3 h, falling`; `–` for a value that is missing.
+*   **FR-4.5** [v1.0.0, CHANGED v1.0.6]: [v1.0.6] Temperature, humidity, dew point and pressure (also the station pressure and values of other channels) are shown with two decimals on the overview and the station page, as on the station page since station v2.8.5 and as the chart cursor (FR-4.2); the tendency and the METAR check keep one decimal. On the overview the values of a sensor sit in columns as wide as their value line, wrapping when they do not fit, so `1013.25 hPa ↓` stays inside its card. Before v1.0.6: Values MUST be shown with the precision of the station page: one decimal for temperature, humidity, dew point and pressure; the tendency with one decimal and its class, e.g. `↓ -1.8 hPa in 3 h, falling`; `–` for a value that is missing.
 *   **FR-4.6** [v1.0.0]: The station footer MUST show the METAR check as the station page does (station FR-11.4): airport, time of the observation, reference QNH, station QNH, difference, the median with the number of samples, and the two suggestions; `–` when the station has no METAR airport.
 *   **FR-4.7** [v1.0.0]: The station page MUST offer the stored readings of the station as a CSV file, `history-<device_id>.csv`, with the columns `device_id,sensor_id,time,temperature_c,humidity_rh,pressure_hpa,pressure_msl_hpa,dew_point_c,rssi_dbm`, sent gzip-compressed by the backend to clients that accept it. The file covers the whole stored history by default; `from` and `to` (Unix times) limit it.
 *   **FR-4.8** [v1.0.0, CHANGED v1.0.4]: The page MUST work without external resources (no CDN, no web fonts, no analytics), adapt to phone screens and follow the light/dark setting of the browser, like the station page (station FR-8.2). It carries the tab icon of the station page. [v1.0.4] The pages MUST link their files under `/static/` with the frontend version as a query (`/static/style.css?v=1.0.4`), so each release changes their addresses and every browser loads the new files; the pages themselves are never cached (`no-store`). Before v1.0.4 a browser could keep using an older style sheet or script after a release: Chrome showed the footer of v1.0.3 with the style sheet of v1.0.2 (labels not bold, texts indented) until a forced reload.

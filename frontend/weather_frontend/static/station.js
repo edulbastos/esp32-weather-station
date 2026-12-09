@@ -170,7 +170,7 @@
     const lab = el("div", "label", label);
     lab.dataset.role = idBase + "-label";
     const value = el("div", "value");
-    const span = el("span", null, "--.-");
+    const span = el("span", null, "--.--");
     span.dataset.role = idBase;
     value.append(span, el("span", "unit", unit));
     card.append(lab, value);
@@ -274,16 +274,16 @@
     if (!sec) return;
     const r = g.latest || {};
     const alt = station.altitude_m || 0;
-    setText(role(sec, "temp"), WS.fmt(r.temperature_c));
-    setText(role(sec, "hum"), WS.fmt(r.humidity_rh));
-    setText(role(sec, "dew"), WS.num(r.dew_point_c) ? "dew point " + WS.fmt(r.dew_point_c) + " °C" : "");
+    setText(role(sec, "temp"), WS.fmt(r.temperature_c, 2));
+    setText(role(sec, "hum"), WS.fmt(r.humidity_rh, 2));
+    setText(role(sec, "dew"), WS.num(r.dew_point_c) ? "dew point " + WS.fmt(r.dew_point_c, 2) + " °C" : "");
     // Station FR-11.2: sea-level pressure as the main value when an altitude is set.
     const msl = WS.num(r.pressure_msl_hpa) ? r.pressure_msl_hpa
       : WS.num(r.pressure_hpa) ? r.pressure_hpa * WS.mslFactor(alt) : null;
-    setText(role(sec, "pres"), WS.fmt(msl));
+    setText(role(sec, "pres"), WS.fmt(msl, 2));
     setText(role(sec, "pres-label"), alt ? "Pressure (sea level)" : "Pressure");
     setText(role(sec, "chart-label-pressure"), alt ? "Pressure, sea level (hPa)" : "Pressure (hPa)");
-    setText(role(sec, "pres-station"), alt && WS.num(r.pressure_hpa) ? "station " + WS.fmt(r.pressure_hpa) + " hPa" : "");
+    setText(role(sec, "pres-station"), alt && WS.num(r.pressure_hpa) ? "station " + WS.fmt(r.pressure_hpa, 2) + " hPa" : "");
     setText(role(sec, "pres-trend"), WS.trendText(r));
     // Station FR-13.2.
     if (r.forecast) {
@@ -294,7 +294,7 @@
       setText(role(sec, "forecast-note"), g.latest ? "needs 3 hours of measurements" : "");
     }
     for (const ch of WS.channelsOf(g)) {
-      if (!WS.KNOWN[ch.id]) setText(role(sec, "ch-" + ch.id), WS.fmt(WS.unknownValue(r, ch)));
+      if (!WS.KNOWN[ch.id]) setText(role(sec, "ch-" + ch.id), WS.fmt(WS.unknownValue(r, ch), 2));
     }
   }
 

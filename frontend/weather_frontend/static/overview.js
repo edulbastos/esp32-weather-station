@@ -95,18 +95,18 @@
     let hasPressure = false;
     for (const ch of WS.channelsOf(g)) {
       if (ch.id === "temperature") {
-        values.append(mini(WS.fmt(r && r.temperature_c), "°C", "temperature"));
+        values.append(mini(WS.fmt(r && r.temperature_c, 2), "°C", "temperature"));
       } else if (ch.id === "humidity") {
-        values.append(mini(WS.fmt(r && r.humidity_rh), "%RH",
-          r && WS.num(r.dew_point_c) ? "dew point " + WS.fmt(r.dew_point_c) + " °C" : "humidity"));
+        values.append(mini(WS.fmt(r && r.humidity_rh, 2), "%RH",
+          r && WS.num(r.dew_point_c) ? "dew point " + WS.fmt(r.dew_point_c, 2) + " °C" : "humidity"));
       } else if (ch.id === "pressure") {
         hasPressure = true;
         const p = r && (WS.num(r.pressure_msl_hpa) ? r.pressure_msl_hpa : r.pressure_hpa);
         const arrow = WS.trendArrow(r);
-        values.append(mini(WS.fmt(p), "hPa",
+        values.append(mini(WS.fmt(p, 2), "hPa",
           WS.trendText(r).replace(/^\S+ /, "") || (r && WS.num(r.pressure_msl_hpa) ? "sea level" : "pressure"), arrow));
       } else {
-        values.append(mini(WS.fmt(WS.unknownValue(r, ch)), ch.unit || "", ch.id));
+        values.append(mini(WS.fmt(WS.unknownValue(r, ch), 2), ch.unit || "", ch.id));
       }
     }
     box.append(title, values);

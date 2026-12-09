@@ -34,7 +34,7 @@ a { color: var(--hum); }
           color: var(--warn); font-size: 13px; }
 
 /* Value cards of the station page. */
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .label { color: var(--muted); font-size: 13px; }
 .value { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -102,7 +102,11 @@ footer { margin-top: 16px; font-size: 13px; color: var(--muted); }
 .station-meta { color: var(--muted); font-size: 13px; margin: 2px 0 10px; }
 .sensor { background: var(--inner); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .sensor + .sensor { margin-top: 10px; }
-.mini-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 4px 12px; margin-top: 4px; }
+/* Columns as wide as their value line (two decimals, FR-4.5), wrapping when they do not fit;
+   the sub line takes the column width instead of widening it. */
+.mini-values { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.mini { flex: 1 1 auto; }
+.mini .sub { width: 0; min-width: 100%; }
 .mini-value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mini .unit { font-size: 13px; }
 .forecast-line { margin-top: 6px; font-weight: 600; }
