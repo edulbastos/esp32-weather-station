@@ -27,7 +27,7 @@
   .status-box { margin-left: auto; text-align: right; }
   .status { display: block; color: var(--muted); font-size: 13px; }
   .status.error { color: var(--temp); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
   .label { color: var(--muted); font-size: 13px; }
   .value { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -80,12 +80,12 @@
 
   <section class="cards">
     <div class="card"><div class="label">Temperature</div>
-      <div class="value"><span id="temp">--.-</span><span class="unit">°C</span></div></div>
+      <div class="value"><span id="temp">--.--</span><span class="unit">°C</span></div></div>
     <div class="card"><div class="label">Humidity</div>
-      <div class="value"><span id="hum">--.-</span><span class="unit">%RH</span></div>
+      <div class="value"><span id="hum">--.--</span><span class="unit">%RH</span></div>
       <div class="sub" id="dew"></div></div>
     <div class="card"><div class="label" id="pres-label">Pressure</div>
-      <div class="value"><span id="pres">----.-</span><span class="unit">hPa</span></div>
+      <div class="value"><span id="pres">----.--</span><span class="unit">hPa</span></div>
       <div class="sub" id="pres-station"></div>
       <div class="sub" id="pres-trend"></div></div>
     <div class="card"><div class="label">Forecast</div>
@@ -254,12 +254,12 @@ async function loadCurrent() {
     const wifi = d.wifi_level > 0 ? " · Wi-Fi " + "▂▄▆".slice(0, d.wifi_level) : "";
     $("rssi").textContent = d.rssi_dbm != null ? d.rssi_dbm + " dBm" : "";
     if (d.valid) {
-      $("temp").textContent = d.temperature_c.toFixed(1);
-      $("hum").textContent = d.humidity_rh.toFixed(1);
-      $("pres").textContent = d.pressure_msl_hpa.toFixed(1);
+      $("temp").textContent = d.temperature_c.toFixed(2);
+      $("hum").textContent = d.humidity_rh.toFixed(2);
+      $("pres").textContent = d.pressure_msl_hpa.toFixed(2);
       // FR-11.2, FR-11.3: station pressure and dew point in small type.
-      $("pres-station").textContent = d.altitude_m ? "station " + d.pressure_hpa.toFixed(1) + " hPa" : "";
-      $("dew").textContent = d.dew_point_c != null ? "dew point " + d.dew_point_c.toFixed(1) + " °C" : "";
+      $("pres-station").textContent = d.altitude_m ? "station " + d.pressure_hpa.toFixed(2) + " hPa" : "";
+      $("dew").textContent = d.dew_point_c != null ? "dew point " + d.dew_point_c.toFixed(2) + " °C" : "";
       showOutlook(d);
       const when = d.time ? fmtTime(d.time) : "clock not synchronized";
       setStatus("Measured " + when + wifi, false);
