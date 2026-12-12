@@ -1,6 +1,6 @@
 # Functional Specification: Weather Station Frontend
 
-**Version:** 1.0.6
+**Version:** 1.0.7
 
 ## Document Control
 
@@ -15,6 +15,7 @@
 | 1.0.4   | 2026-11-25 | The pages link their style sheet, scripts and icon with the frontend version as a query (`/static/style.css?v=1.0.4`), so a browser that keeps an older copy loads the new files after a release; Chrome showed the v1.0.3 footer with the v1.0.2 style sheet until a forced reload (FR-4.8 changed). |
 | 1.0.5   | 2026-11-25 | Station page: the chart cursor shows its value with two decimals (`26.17 °C`), so the label matches the height of its dot, as on station v2.8.3 (station FR-8.7; FR-4.2 changed). |
 | 1.0.6   | 2026-12-09 | Overview and station page: values with two decimals (`23.45 °C`, `1013.25 hPa`), as the chart cursor and as station v2.8.5 (FR-4.5 changed). |
+| 1.0.7   | 2026-12-12 | Documentation only: the broker now also has a TLS listener on port 8883 (Let's Encrypt certificate, TLS 1.2 kept for an older device), which the stations use since station v2.9.0 (station FR-6.8). The backend stays on the plain local listener, which never leaves the server (section 6.5). The TLS part of the section 7 item is done; the access list stays open. |
 
 ### Requirement Markers
 *   **`[PROPOSED]`**: The requirement is new and not implemented yet.
@@ -234,6 +235,8 @@ server {
 `weather-frontend [--config FILE] <command>` (installed with the package; `python -m weather_frontend` in a checkout), run as the service user on the server: `serve` (used by systemd), `user add|passwd|del|list`, `import <csv>`, `backup`. It reads the same configuration file.
 
 ### 6.5 Broker Account (Mosquitto)
+[CHANGED v1.0.7] Since v1.0.7 the broker also has a TLS listener on port 8883, with the Let's Encrypt certificate of `iot.elbastos.com.br`. TLS 1.2 is kept for an older device, and TLS 1.3 is offered too. The stations connect there with `mqtts://iot.elbastos.com.br:8883` since station v2.9.0, which checks the certificate (station FR-6.8). Plain port 1883 stays for the older services. The backend keeps using the plain local listener (`127.0.0.1:1883`): that traffic never leaves the server, so TLS would protect nothing there. The frontend code and its configuration are unchanged. There is still no access list.
+
 [CHANGED v1.0.1] The broker is Mosquitto on port 1883, shared with other services, with user name and password authentication (`allow_anonymous false`, `password_file /etc/mosquitto/pwfile`) and without TLS or an access list, on purpose: older clients of other services do not support TLS. Without `per_listener_settings true` these settings apply to every listener, so the local listener the backend uses also asks for the password. The frontend gets an account of its own:
 
 ```
@@ -264,7 +267,7 @@ A local test covers the pages, the authentication, the live updates, the charts,
 
 ## 7. Open Issues / Future Extensions
 
-*   **Broker access list and TLS:** a read-only access list for the backend account, so the broker enforces FR-1.3 as well (section 6.5 describes what it requires on the shared broker), and a TLS listener (`mqtts://`, port 8883) for the stations and other clients that support it, next to the plain listener for the older ones.
+*   **Broker access list ~~and TLS~~:** a read-only access list for the backend account, so the broker enforces FR-1.3 as well (section 6.5 describes what it requires on the shared broker)~~, and a TLS listener (`mqtts://`, port 8883) for the stations and other clients that support it, next to the plain listener for the older ones~~. [CHANGED v1.0.7] The TLS listener exists since v1.0.7 and is used by the stations since station v2.9.0 (section 6.5); the access list stays open.
 *   **Per-sensor data topic in the station:** all sensors of a station publish to the same retained topic `weather-station/<device_id>/data`, so the broker keeps only the latest reading of the last sensor that published. The frontend does not depend on it (it is always subscribed and stores every reading), but a new subscriber would only see one sensor at once. A station requirement such as `weather-station/<device_id>/data/<index>` would fix this when a second sensor exists.
 *   **Heap and diagnostics over MQTT:** the station page shows the heap (station FR-8.9), which the MQTT messages do not carry; a periodic `.../health` message would let the frontend show it.
 *   **Station management** (no longer read-only): calibration, name, altitude, METAR airport, display, over MQTT commands to the station. Needs a station requirement for a command topic and roles in the frontend.
