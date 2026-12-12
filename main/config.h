@@ -209,6 +209,9 @@ constexpr const char *MQTT_STATUS_OFFLINE = "offline";  // last will, sent by th
 constexpr int         MQTT_QOS            = 1;     // 1 = acknowledged by the broker, resent if not
 constexpr bool        MQTT_RETAIN         = true;  // new subscribers get the last reading
 constexpr uint32_t    MQTT_RECONNECT_MS   = 10000;
+// FR-6.8: the cause of a failed connection in words (log, setup page);
+// long enough for a refused certificate with two failed checks.
+constexpr size_t      MQTT_ERROR_TEXT_BYTES = 192;
 constexpr int         MQTT_KEEPALIVE_S    = 60;  // ESP-MQTT default 120
 // A send that makes no progress for this long drops the connection
 // (ESP-MQTT default 10 s); covers link stalls of up to about 30 s.

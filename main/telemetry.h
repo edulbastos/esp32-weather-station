@@ -1,5 +1,5 @@
-// Transmission of the weather data to an MQTT broker (FR-6.1 .. FR-6.6,
-// FR-10.4). Each station publishes under its own topics,
+// Transmission of the weather data to an MQTT broker (FR-6.1 .. FR-6.8,
+// FR-10.4), over TLS for an mqtts:// URI (FR-6.8). Each station publishes under its own topics,
 // weather-station/<device_id>/data and .../info. The client connects once
 // Wi-Fi has an IP address and reconnects on its own.
 // Broker failures are never critical for the station.
@@ -8,6 +8,7 @@
 #include <ctime>
 #include "bme280.h"
 #include "esp_err.h"
+#include "mqtt_client.h"
 
 namespace telemetry {
 
@@ -36,9 +37,24 @@ esp_err_t publish_info();
 // ESP_ERR_INVALID_STATE while not connected to the broker.
 esp_err_t publish_metar(const char *json);
 
+// FR-6.8: true for an mqtts:// URI (MQTT over TLS).
+bool uses_tls(const char *uri);
+
+// FR-6.8: for an mqtts:// URI, has the client check the server certificate
+// against the ESP-IDF certificate bundle (chain and host name); there is no
+// way to skip the check. Does nothing for mqtt://. Used by this module and by
+// the broker test of the setup page (FR-12.5).
+void configure_tls(esp_mqtt_client_config_t &cfg, const char *uri);
+
+// FR-6.8: the cause of a failed connection in words, e.g. "refused: wrong
+// user name or password", "certificate not accepted: ..." or "not reached:
+// host name not found". `error` may be null.
+void describe_error(const esp_mqtt_error_codes_t *error, char *text, size_t len);
+
 // For the `sys` console command: client created, and connected to the broker.
 bool enabled();
 bool connected();
+bool encrypted();  // FR-6.8: the broker URI is mqtts://
 const char *client_id();
 
 }  // namespace telemetry

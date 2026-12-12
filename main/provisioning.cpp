@@ -30,6 +30,7 @@
 #include "mqtt_client.h"
 #include "qrcode.h"
 #include "settings.h"
+#include "telemetry.h"
 
 static const char *TAG = "setup";
 
@@ -97,7 +98,7 @@ SemaphoreHandle_t s_lock = nullptr;  // s_state .. s_networks
 State s_state = IDLE;
 char s_message[160] = "";
 char s_sta_ip[16] = "";
-char s_broker[96] = "";
+char s_broker[config::MQTT_ERROR_TEXT_BYTES] = "";
 settings::Settings s_pending = {};
 
 // Wi-Fi and MQTT events seen by a test.
@@ -109,7 +110,7 @@ constexpr EventBits_t BIT_MQTT_OK = 1 << 3;
 constexpr EventBits_t BIT_MQTT_FAIL = 1 << 4;
 std::atomic<uint8_t> s_last_reason{0};
 std::atomic<uint32_t> s_got_ip{0};
-std::atomic<int> s_mqtt_refused{0};  // CONNACK return code, 0 = not refused
+char s_mqtt_error[config::MQTT_ERROR_TEXT_BYTES] = "";  // cause of a failed broker test (FR-6.8)
 
 // FR-12.4: networks of the last scan, strongest first.
 struct Network {
@@ -320,23 +321,11 @@ void on_test_mqtt(void *, esp_event_base_t, int32_t id, void *data)
     if (id == MQTT_EVENT_CONNECTED) {
         xEventGroupSetBits(s_events, BIT_MQTT_OK);
     } else if (id == MQTT_EVENT_ERROR || id == MQTT_EVENT_DISCONNECTED) {
-        if (id == MQTT_EVENT_ERROR && event->error_handle != nullptr &&
-            event->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
-            s_mqtt_refused = event->error_handle->connect_return_code;
+        // ESP-MQTT sends the error (with its cause) before the disconnection.
+        if (id == MQTT_EVENT_ERROR && s_mqtt_error[0] == '\0') {
+            telemetry::describe_error(event->error_handle, s_mqtt_error, sizeof(s_mqtt_error));
         }
         xEventGroupSetBits(s_events, BIT_MQTT_FAIL);
-    }
-}
-
-const char *refusal_text(int code)
-{
-    switch (code) {
-    case MQTT_CONNECTION_REFUSE_PROTOCOL:           return "protocol version not accepted";
-    case MQTT_CONNECTION_REFUSE_ID_REJECTED:        return "client ID rejected";
-    case MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE: return "server unavailable";
-    case MQTT_CONNECTION_REFUSE_BAD_USERNAME:       return "wrong user name or password";
-    case MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED:     return "not authorized";
-    default:                                        return "refused";
     }
 }
 
@@ -345,6 +334,7 @@ void test_broker(const settings::Settings &s, char *result, size_t len)
 {
     esp_mqtt_client_config_t cfg = {};
     cfg.broker.address.uri = s.mqtt_uri;
+    telemetry::configure_tls(cfg, s.mqtt_uri);  // FR-6.8: same certificate check as in operation
     if (s.mqtt_username[0] != '\0') {
         cfg.credentials.username = s.mqtt_username;
         cfg.credentials.authentication.password = s.mqtt_password;
@@ -353,7 +343,7 @@ void test_broker(const settings::Settings &s, char *result, size_t len)
     cfg.network.disable_auto_reconnect = true;
     cfg.network.timeout_ms = config::SETUP_BROKER_TEST_MS;
 
-    s_mqtt_refused = 0;
+    s_mqtt_error[0] = '\0';
     xEventGroupClearBits(s_events, BIT_MQTT_OK | BIT_MQTT_FAIL);
     esp_mqtt_client_handle_t client = esp_mqtt_client_init(&cfg);
     if (client == nullptr) {
@@ -370,8 +360,8 @@ void test_broker(const settings::Settings &s, char *result, size_t len)
 
     if (bits & BIT_MQTT_OK) {
         snprintf(result, len, "connected");
-    } else if (s_mqtt_refused != 0) {
-        snprintf(result, len, "refused: %s", refusal_text(s_mqtt_refused));
+    } else if (s_mqtt_error[0] != '\0') {
+        snprintf(result, len, "%s", s_mqtt_error);  // e.g. "certificate not accepted: ..."
     } else {
         snprintf(result, len, "not reached");
     }
@@ -454,7 +444,7 @@ void run_test()
     }
     ESP_LOGI(TAG, "Wi-Fi test passed, IP %s", ip_text);
 
-    char broker[96] = "off";
+    char broker[config::MQTT_ERROR_TEXT_BYTES] = "off";
     if (s.mqtt_uri[0] != '\0') {
         set_state(TESTING_BROKER, "Wi-Fi works (IP %s). Trying the MQTT broker...", ip_text);
         test_broker(s, broker, sizeof(broker));

@@ -75,7 +75,10 @@ menu "Weather Station"
         default ""
         help
             Broker that receives the weather data (FR-6.1), for example
-            mqtt://192.168.1.10:1883 or mqtts://broker.example.com:8883.
+            mqtts://iot.elbastos.com.br:8883 or mqtt://192.168.1.10:1883.
+            mqtts:// is encrypted (TLS 1.2) and checks the broker certificate
+            against the ESP-IDF certificate bundle (FR-6.8); mqtt:// sends
+            the user name and password in clear.
             Leave empty to disable data transmission. Needs Wi-Fi.
 
     config WS_MQTT_USERNAME

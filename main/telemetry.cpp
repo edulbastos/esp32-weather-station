@@ -3,10 +3,13 @@
 #include <atomic>
 #include <cinttypes>
 #include <cstdio>
+#include <cstring>
 #include "config.h"
+#include "esp_crt_bundle.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_tls_errors.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/timers.h"
@@ -15,7 +18,7 @@
 #include "net_time.h"
 #include "quality.h"
 #include "settings.h"
-#include "mqtt_client.h"
+#include "mbedtls/x509_crt.h"
 
 static const char *TAG = "telemetry";
 
@@ -49,11 +52,12 @@ void on_retry_timer(TimerHandle_t)
     }
 }
 
-void on_mqtt_event(void *, esp_event_base_t, int32_t id, void *)
+void on_mqtt_event(void *, esp_event_base_t, int32_t id, void *data)
 {
     switch (static_cast<esp_mqtt_event_id_t>(id)) {
     case MQTT_EVENT_CONNECTED:
-        ESP_LOGI(TAG, "Connected to MQTT broker %s as \"%s\"", settings::get().mqtt_uri, identity::device_id());
+        ESP_LOGI(TAG, "Connected to MQTT broker %s as \"%s\" (%s)", settings::get().mqtt_uri,
+                 identity::device_id(), telemetry::encrypted() ? "TLS" : "unencrypted");
         s_connected = true;
         // FR-6.7: replaces the last will "offline" of a previous connection.
         esp_mqtt_client_publish(s_client, s_status_topic, config::MQTT_STATUS_ONLINE, 0, config::MQTT_QOS, true);
@@ -73,9 +77,13 @@ void on_mqtt_event(void *, esp_event_base_t, int32_t id, void *)
         }
         break;
     }
-    case MQTT_EVENT_ERROR:
-        ESP_LOGW(TAG, "MQTT connection error");
+    case MQTT_EVENT_ERROR: {
+        // FR-6.8: the cause, including a refused certificate.
+        char cause[config::MQTT_ERROR_TEXT_BYTES];
+        telemetry::describe_error(static_cast<esp_mqtt_event_handle_t>(data)->error_handle, cause, sizeof(cause));
+        ESP_LOGW(TAG, "MQTT connection error: %s", cause);
         break;
+    }
     default:
         break;
     }
@@ -105,9 +113,100 @@ void on_wifi_lost(void *, esp_event_base_t, int32_t, void *)
     xTimerStop(s_retry_timer, 0);
 }
 
+const char *refusal_text(int code)
+{
+    switch (code) {
+    case MQTT_CONNECTION_REFUSE_PROTOCOL:           return "protocol version not accepted";
+    case MQTT_CONNECTION_REFUSE_ID_REJECTED:        return "client ID rejected";
+    case MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE: return "server unavailable";
+    case MQTT_CONNECTION_REFUSE_BAD_USERNAME:       return "wrong user name or password";
+    case MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED:     return "not authorized";
+    default:                                        return "refused";
+    }
+}
+
 }  // namespace
 
 namespace telemetry {
+
+bool uses_tls(const char *uri)
+{
+    return strncmp(uri, "mqtts://", 8) == 0;
+}
+
+void configure_tls(esp_mqtt_client_config_t &cfg, const char *uri)
+{
+    if (uses_tls(uri)) {
+        // FR-6.8: chain up to a root of the bundle, and a certificate issued
+        // for the host of the URI (ESP-TLS checks the name by default). The
+        // validity dates are not checked (CONFIG_MBEDTLS_HAVE_TIME_DATE off),
+        // so the connection does not wait for the time sync.
+        cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+    }
+}
+
+void describe_error(const esp_mqtt_error_codes_t *error, char *text, size_t len)
+{
+    if (error == nullptr || error->error_type == MQTT_ERROR_TYPE_NONE) {
+        snprintf(text, len, "not reached");
+        return;
+    }
+    if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+        snprintf(text, len, "refused: %s", refusal_text(error->connect_return_code));
+        return;
+    }
+    if (error->error_type != MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+        snprintf(text, len, "error type %d", static_cast<int>(error->error_type));
+        return;
+    }
+    if (error->esp_tls_cert_verify_flags != 0) {
+        // One line per failed check, e.g. "The certificate Common Name (CN)
+        // does not match with the expected CN"; joined with "; ".
+        char info[160] = "";
+        mbedtls_x509_crt_verify_info(info, sizeof(info), "", static_cast<uint32_t>(error->esp_tls_cert_verify_flags));
+        size_t n = strlen(info);
+        while (n > 0 && (info[n - 1] == '\n' || info[n - 1] == ' ')) {
+            info[--n] = '\0';
+        }
+        char joined[160];
+        size_t j = 0;
+        for (size_t i = 0; i < n && j + 3 < sizeof(joined); ++i) {
+            if (info[i] == '\n') {
+                joined[j++] = ';';
+                joined[j++] = ' ';
+            } else {
+                joined[j++] = info[i];
+            }
+        }
+        joined[j] = '\0';
+        snprintf(text, len, "certificate not accepted: %s (flags 0x%x)", joined,
+                 static_cast<unsigned>(error->esp_tls_cert_verify_flags));
+        return;
+    }
+    switch (error->esp_tls_last_esp_err) {
+    case ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME:
+        snprintf(text, len, "not reached: host name not found");
+        break;
+    case ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT:
+        snprintf(text, len, "not reached: timeout");
+        break;
+    case ESP_ERR_ESP_TLS_CANNOT_CREATE_SOCKET:
+    case ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST:
+        snprintf(text, len, "not reached: no connection (errno %d)", error->esp_transport_sock_errno);
+        break;
+    case ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED:
+    case ESP_ERR_ESP_TLS_SERVER_HANDSHAKE_TIMEOUT:
+        snprintf(text, len, "TLS handshake failed (%s, mbedTLS -0x%04x)", esp_err_to_name(error->esp_tls_last_esp_err),
+                 static_cast<unsigned>(-error->esp_tls_stack_err));
+        break;
+    case ESP_OK:
+        snprintf(text, len, "not reached (errno %d)", error->esp_transport_sock_errno);
+        break;
+    default:
+        snprintf(text, len, "not reached: %s", esp_err_to_name(error->esp_tls_last_esp_err));
+        break;
+    }
+}
 
 esp_err_t start()
 {
@@ -124,9 +223,13 @@ esp_err_t start()
 
     esp_mqtt_client_config_t cfg = {};
     cfg.broker.address.uri = settings::get().mqtt_uri;
+    configure_tls(cfg, settings::get().mqtt_uri);  // FR-6.8
     if (settings::get().mqtt_username[0] != '\0') {
         cfg.credentials.username = settings::get().mqtt_username;
         cfg.credentials.authentication.password = settings::get().mqtt_password;
+        if (!encrypted()) {
+            ESP_LOGW(TAG, "MQTT broker URI is mqtt://: user name and password travel unencrypted (use mqtts://)");
+        }
     }
     cfg.network.disable_auto_reconnect = true;
     // FR-6.5: a connection that stops delivering is noticed after about
@@ -179,6 +282,8 @@ esp_err_t start()
 bool enabled() { return s_client != nullptr; }
 
 bool connected() { return s_connected; }
+
+bool encrypted() { return uses_tls(settings::get().mqtt_uri); }
 
 const char *client_id() { return identity::device_id(); }
 

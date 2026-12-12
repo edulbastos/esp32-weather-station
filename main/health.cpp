@@ -538,8 +538,8 @@ int cmd_sys(int, char **)
     printf("Altitude: %d m, sea-level pressure factor %.4f\n", quality::altitude_m(), quality::msl_factor());
     metar::print_status();
     if (telemetry::enabled()) {
-        printf("MQTT: %s, client ID \"%s\"\n", telemetry::connected() ? "connected" : "disconnected",
-               telemetry::client_id());
+        printf("MQTT: %s (%s), client ID \"%s\"\n", telemetry::connected() ? "connected" : "disconnected",
+               telemetry::encrypted() ? "TLS" : "unencrypted", telemetry::client_id());
     } else {
         printf("MQTT: off\n");
     }

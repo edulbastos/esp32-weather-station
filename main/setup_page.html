@@ -71,7 +71,7 @@
       <legend>MQTT broker</legend>
       <div class="field">
         <label for="mqtt_uri">Address (empty = no transmission)</label>
-        <input type="text" id="mqtt_uri" name="mqtt_uri" maxlength="128" placeholder="mqtt://192.168.1.10:1883">
+        <input type="text" id="mqtt_uri" name="mqtt_uri" maxlength="128" placeholder="mqtts://iot.elbastos.com.br:8883">
       </div>
       <div class="field">
         <label for="mqtt_username">User name</label>
@@ -126,7 +126,8 @@ async function loadSettings() {
   $("meta").textContent = s.device_id + " · firmware " + s.firmware + " · settings: " + s.source;
   for (const k of ["wifi_ssid", "mqtt_uri", "mqtt_username", "name", "altitude_m", "metar"]) $(k).value = s[k];
   $("wifi_hint").textContent = s.wifi_password_set ? "A password is stored; leave empty to keep it." : "";
-  $("mqtt_hint").textContent = s.mqtt_password_set ? "A password is stored; leave empty to keep it." : "";
+  $("mqtt_hint").textContent = "mqtts://host:8883 is encrypted (TLS 1.2, certificate checked); mqtt://host:1883 sends everything, password included, in clear." +
+    (s.mqtt_password_set ? " A password is stored; leave empty to keep it." : "");
 }
 
 async function loadNetworks(refresh) {
