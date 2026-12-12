@@ -304,6 +304,27 @@ void format_drops(char *out, size_t size)
     }
 }
 
+uint32_t drops_json(char *out, size_t size)
+{
+    uint32_t total = 0;
+    int len = snprintf(out, size, "{");
+    for (const DropSlot &slot : s_drops) {
+        const uint32_t count = slot.count;
+        if (count == 0 || len < 0 || len >= static_cast<int>(size)) {
+            continue;
+        }
+        total += count;
+        const uint16_t reason = slot.reason;
+        const char *comma = len > 1 ? "," : "";
+        len += reason != 0 ? snprintf(out + len, size - len, "%s\"%u\":%lu", comma, reason, static_cast<unsigned long>(count))
+                           : snprintf(out + len, size - len, "%s\"other\":%lu", comma, static_cast<unsigned long>(count));
+    }
+    if (len >= 0 && len < static_cast<int>(size)) {
+        snprintf(out + len, size - len, "}");
+    }
+    return total;
+}
+
 bool associated() { return s_associated; }
 
 bool has_ip() { return s_connected; }

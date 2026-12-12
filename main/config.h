@@ -200,12 +200,19 @@ constexpr esp_log_level_t WIFI_DRIVER_LOG_LEVEL = ESP_LOG_WARN;
 constexpr const char *MQTT_BROKER_URI     = CONFIG_WS_MQTT_BROKER_URI;
 constexpr const char *MQTT_USERNAME       = CONFIG_WS_MQTT_USERNAME;
 constexpr const char *MQTT_PASSWORD       = CONFIG_WS_MQTT_PASSWORD;
-// FR-10.4: topics <prefix>/<device_id>/data and <prefix>/<device_id>/info
+// FR-10.4, FR-14.1: topics <prefix>/<device_id>/data/<index>, .../info,
+// .../status, .../metar and .../health
 constexpr const char *MQTT_TOPIC_PREFIX   = "weather-station";
+// FR-14.2: version of the MQTT interface, first field of every JSON message
+constexpr int         MQTT_SCHEMA         = 3;
+// FR-14.3: health message, composed in a fixed buffer
+constexpr size_t      MQTT_HEALTH_MAX_BYTES = 512;
+// FR-14.4: an unconfirmed QoS 1 message is resent no sooner than this
+// (ESP-MQTT default 1 s); it expires after 30 s, so it goes out at most twice.
+constexpr int         MQTT_RETRANSMIT_MS  = 20000;
 // FR-6.7: retained payloads of <prefix>/<device_id>/status
 constexpr const char *MQTT_STATUS_ONLINE  = "online";
 constexpr const char *MQTT_STATUS_OFFLINE = "offline";  // last will, sent by the broker
-// Topic used before v2.0.0; its retained message is cleared on every connection
 constexpr int         MQTT_QOS            = 1;     // 1 = acknowledged by the broker, resent if not
 constexpr bool        MQTT_RETAIN         = true;  // new subscribers get the last reading
 constexpr uint32_t    MQTT_RECONNECT_MS   = 10000;

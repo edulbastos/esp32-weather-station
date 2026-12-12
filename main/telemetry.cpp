@@ -14,7 +14,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/timers.h"
 #include "forecast.h"
+#include "health.h"
 #include "identity.h"
+#include "metar.h"
 #include "net_time.h"
 #include "quality.h"
 #include "settings.h"
@@ -29,10 +31,12 @@ namespace {
 // does not try at all while Wi-Fi is down, and reconnects at once when the
 // IP address comes back.
 esp_mqtt_client_handle_t s_client = nullptr;
-char s_data_topic[48] = "";
+char s_data_topic[48] = "";     // FR-14.1: .../data/<index>, without the index
+char s_v2_data_topic[48] = "";  // FR-14.1: .../data, cleared on every connection
 char s_info_topic[48] = "";
 char s_status_topic[48] = "";
 char s_metar_topic[48] = "";
+char s_health_topic[48] = "";
 TimerHandle_t s_retry_timer = nullptr;
 std::atomic<bool> s_client_started{false};
 std::atomic<bool> s_connected{false};
@@ -61,7 +65,11 @@ void on_mqtt_event(void *, esp_event_base_t, int32_t id, void *data)
         s_connected = true;
         // FR-6.7: replaces the last will "offline" of a previous connection.
         esp_mqtt_client_publish(s_client, s_status_topic, config::MQTT_STATUS_ONLINE, 0, config::MQTT_QOS, true);
+        // FR-14.1: removes the last v2 reading (empty retained message), so a
+        // subscriber of the v2 topic does not take it for a current one.
+        esp_mqtt_client_publish(s_client, s_v2_data_topic, "", 0, config::MQTT_QOS, true);
         telemetry::publish_info();
+        telemetry::publish_health();  // FR-14.3
         break;
     case MQTT_EVENT_DISCONNECTED: {
         // Also sent after every failed connection attempt.
@@ -242,10 +250,15 @@ esp_err_t start()
     // FR-6.4: QoS 1 messages stay in the outbox until the broker confirms
     // them and are resent after a reconnection; bound the memory they use.
     cfg.outbox.limit = config::MQTT_OUTBOX_LIMIT;
+    // FR-14.4: an unconfirmed message is resent after 20 s, not every second.
+    cfg.session.message_retransmit_timeout = config::MQTT_RETRANSMIT_MS;
 
     // FR-10.1: the client ID is the device identifier.
     cfg.credentials.client_id = identity::device_id();
     snprintf(s_data_topic, sizeof(s_data_topic), "%s/%s/data", config::MQTT_TOPIC_PREFIX, identity::device_id());
+    strlcpy(s_v2_data_topic, s_data_topic, sizeof(s_v2_data_topic));
+    snprintf(s_health_topic, sizeof(s_health_topic), "%s/%s/health", config::MQTT_TOPIC_PREFIX,
+             identity::device_id());
     snprintf(s_info_topic, sizeof(s_info_topic), "%s/%s/info", config::MQTT_TOPIC_PREFIX, identity::device_id());
     snprintf(s_status_topic, sizeof(s_status_topic), "%s/%s/status", config::MQTT_TOPIC_PREFIX,
              identity::device_id());
@@ -273,7 +286,7 @@ esp_err_t start()
         err = esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, on_wifi_lost, nullptr);
     }
     if (err == ESP_OK) {
-        ESP_LOGI(TAG, "Publishing to %s, topic \"%s\", every %lu ms", settings::get().mqtt_uri,
+        ESP_LOGI(TAG, "Publishing to %s, topic \"%s/<index>\", every %lu ms", settings::get().mqtt_uri,
                  s_data_topic, static_cast<unsigned long>(config::MQTT_PUBLISH_PERIOD_MS));
     }
     return err;
@@ -293,9 +306,13 @@ esp_err_t publish(const Bme280Data &data, time_t sample_time, int rssi_dbm)
         return ESP_ERR_INVALID_STATE;
     }
 
-    // FR-6.3, FR-10.4: JSON payload with the device and sensor identifiers;
-    // the time is left out until the clock is synchronized, the RSSI
-    // (FR-5.8) when there is no sample.
+    // FR-6.3, FR-10.4, FR-14.1, FR-14.2: JSON payload with the interface
+    // version, the device and sensor identifiers and the sensor position; the
+    // time is left out until the clock is synchronized, the RSSI (FR-5.8)
+    // when there is no sample. The RSSI, the tendency and the forecast
+    // describe the station: they belong to the message of position 0 only,
+    // which is the only sensor today.
+    constexpr unsigned index = 0;
     char time_field[32] = "";
     if (sample_time != 0) {
         snprintf(time_field, sizeof(time_field), "\"time\":%" PRId64 ",", static_cast<int64_t>(sample_time));
@@ -323,12 +340,19 @@ esp_err_t publish(const Bme280Data &data, time_t sample_time, int rssi_dbm)
     identity::sensor_id(0, sensor_id, sizeof(sensor_id));
     char payload[480];
     const int len = snprintf(payload, sizeof(payload),
-                             "{\"device_id\":\"%s\",\"sensor_id\":\"%s\",%s\"temperature_c\":%.2f,"
-                             "\"humidity_rh\":%.2f,\"pressure_hpa\":%.2f,\"pressure_msl_hpa\":%.2f%s%s%s}",
-                             identity::device_id(), sensor_id, time_field, data.temperature_c, data.humidity_rh,
-                             data.pressure_hpa, msl, dew_field, trend_field, rssi_field);
+                             "{\"schema\":%d,\"device_id\":\"%s\",\"sensor_id\":\"%s\",\"index\":%u,%s"
+                             "\"temperature_c\":%.2f,\"humidity_rh\":%.2f,\"pressure_hpa\":%.2f,"
+                             "\"pressure_msl_hpa\":%.2f%s%s%s}",
+                             config::MQTT_SCHEMA, identity::device_id(), sensor_id, index, time_field,
+                             data.temperature_c, data.humidity_rh, data.pressure_hpa, msl, dew_field, trend_field,
+                             rssi_field);
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(payload)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    char topic[56];
+    snprintf(topic, sizeof(topic), "%s/%u", s_data_topic, index);
 
-    const int id = esp_mqtt_client_publish(s_client, s_data_topic, payload, len,
+    const int id = esp_mqtt_client_publish(s_client, topic, payload, len,
                                            config::MQTT_QOS, config::MQTT_RETAIN);
     if (id < 0) {
         return ESP_FAIL;
@@ -360,10 +384,35 @@ esp_err_t publish_metar(const char *json)
     if (!s_connected) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (esp_mqtt_client_publish(s_client, s_metar_topic, json, 0, config::MQTT_QOS, true) < 0) {
+    // FR-14.2: the interface version first; "null" (no sample yet) has no fields.
+    char payload[metar::JSON_BYTES + 16];
+    if (json[0] == '{') {
+        snprintf(payload, sizeof(payload), "{\"schema\":%d,%s", config::MQTT_SCHEMA, json + 1);
+    } else {
+        strlcpy(payload, json, sizeof(payload));
+    }
+    if (esp_mqtt_client_publish(s_client, s_metar_topic, payload, 0, config::MQTT_QOS, true) < 0) {
         return ESP_FAIL;
     }
     ESP_LOGI(TAG, "Published METAR check to %s", s_metar_topic);
+    return ESP_OK;
+}
+
+esp_err_t publish_health()
+{
+    if (!s_connected) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    char payload[config::MQTT_HEALTH_MAX_BYTES];
+    const int len = health::json(payload, sizeof(payload));
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(payload)) {
+        ESP_LOGE(TAG, "Health message does not fit %u bytes", static_cast<unsigned>(sizeof(payload)));
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (esp_mqtt_client_publish(s_client, s_health_topic, payload, len, config::MQTT_QOS, true) < 0) {
+        return ESP_FAIL;
+    }
+    ESP_LOGI(TAG, "Published health %s", payload);
     return ESP_OK;
 }
 

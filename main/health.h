@@ -3,6 +3,7 @@
 // associated but no traffic gets through.
 #pragma once
 
+#include <cstddef>
 #include "esp_err.h"
 
 namespace health {
@@ -32,5 +33,9 @@ struct Heap {
     unsigned free_kb, min_kb, largest_kb;  // free now, lowest since start, largest block
 };
 Heap heap_now();
+
+// FR-14.3: the health message for MQTT (JSON); returns its length as
+// snprintf does.
+int json(char *buf, size_t len);
 
 }  // namespace health

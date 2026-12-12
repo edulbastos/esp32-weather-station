@@ -38,6 +38,10 @@ bool has_ip();
 // is (reason 8).
 void format_drops(char *out, size_t size);
 
+// FR-14.3: the same counts as a JSON object, e.g. {"6":2,"200":1} ("other"
+// for an unknown reason); returns the total.
+uint32_t drops_json(char *out, size_t size);
+
 // Drops the Wi-Fi association; the usual retry logic connects again.
 esp_err_t force_reconnect();
 

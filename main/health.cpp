@@ -286,6 +286,7 @@ void taskHealth(void *)
         if (++cycle >= log_every) {
             cycle = 0;
             log_health();
+            telemetry::publish_health();  // FR-14.3; fails harmlessly while not connected
         }
     }
 }
@@ -649,6 +650,43 @@ void log_reset_reason()
                  static_cast<unsigned long>(s_previous_watchdog.silent_s), s_previous_watchdog.state);
     }
     s_watchdog_record.magic = 0;
+}
+
+int json(char *buf, size_t len)
+{
+    const Heap h = heap_now();
+    char time_field[32] = "";
+    struct tm tm_now;
+    if (net_time::local_time(tm_now)) {
+        snprintf(time_field, sizeof(time_field), "\"time\":%lld,", static_cast<long long>(time(nullptr)));
+    }
+    char watchdog_field[40] = "";
+    if (s_previous_watchdog.magic == WATCHDOG_RECORD_MAGIC) {  // NFR-2.6
+        snprintf(watchdog_field, sizeof(watchdog_field), "\"watchdog_task\":\"%s\",", s_previous_watchdog.name);
+    }
+    char rssi_field[24] = "";
+    const int rssi = net_time::rssi_dbm();
+    if (rssi != net_time::NO_RSSI) {
+        snprintf(rssi_field, sizeof(rssi_field), "\"rssi_dbm\":%d,", rssi);
+    }
+    char drops[128];
+    const uint32_t drop_total = net_time::drops_json(drops, sizeof(drops));
+    char rejected[64] = "{";
+    for (size_t i = 0; i < identity::SENSOR_COUNT; i++) {
+        const size_t n = strlen(rejected);
+        snprintf(rejected + n, sizeof(rejected) - n, "%s\"%u\":%lu", i ? "," : "", static_cast<unsigned>(i),
+                 static_cast<unsigned long>(quality::rejected(i)));
+    }
+    strlcat(rejected, "}", sizeof(rejected));
+    return snprintf(buf, len,
+                    "{\"schema\":%d,\"device_id\":\"%s\",%s\"uptime_s\":%lld,\"reset_reason\":\"%s\",%s"
+                    "\"heap_free_kb\":%u,\"heap_min_kb\":%u,\"heap_largest_kb\":%u,%s\"wifi_drops\":%lu,"
+                    "\"wifi_drop_reasons\":%s,\"mqtt_tls\":%s,\"rejected_samples\":%s}",
+                    config::MQTT_SCHEMA, identity::device_id(), time_field,
+                    static_cast<long long>(esp_timer_get_time() / 1000000), reset_reason_text(esp_reset_reason()),
+                    watchdog_field, h.free_kb, h.min_kb, h.largest_kb, rssi_field,
+                    static_cast<unsigned long>(drop_total), drops, telemetry::encrypted() ? "true" : "false",
+                    rejected);
 }
 
 }  // namespace health

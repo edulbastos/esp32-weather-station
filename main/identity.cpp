@@ -206,12 +206,15 @@ void sensor_id(size_t index, char *buf, size_t len)
 int info_json(char *buf, size_t len)
 {
     int n = snprintf(buf, len,
-                     "{\"device_id\":\"%s\",\"name\":\"%s\",\"firmware\":\"%s\",\"measure_period_s\":%lu,"
-                     "\"publish_period_s\":%lu,\"log_period_s\":%lu,\"altitude_m\":%d,\"sensors\":[",
-                     s_device_id, s_name_json, firmware_version(),
+                     "{\"schema\":%d,\"device_id\":\"%s\",\"name\":\"%s\",\"firmware\":\"%s\",\"measure_period_s\":%lu,"
+                     "\"publish_period_s\":%lu,\"log_period_s\":%lu,\"health_period_s\":%lu,\"altitude_m\":%d,"
+                     "\"sensors\":[",
+                     config::MQTT_SCHEMA, s_device_id, s_name_json, firmware_version(),
                      static_cast<unsigned long>(config::MEASURE_PERIOD_MS / 1000),
                      static_cast<unsigned long>(config::MQTT_PUBLISH_PERIOD_MS / 1000),
-                     static_cast<unsigned long>(config::LOG_PERIOD_MS / 1000), quality::altitude_m());
+                     static_cast<unsigned long>(config::LOG_PERIOD_MS / 1000),
+                     static_cast<unsigned long>(config::HEALTH_LOG_PERIOD_MS / 1000),  // FR-14.3
+                     quality::altitude_m());
     bool first = true;
     for (size_t i = 0; i < SENSOR_COUNT && n >= 0 && static_cast<size_t>(n) < len; i++) {
         Sensor s;

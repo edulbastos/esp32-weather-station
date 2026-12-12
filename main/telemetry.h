@@ -1,6 +1,8 @@
 // Transmission of the weather data to an MQTT broker (FR-6.1 .. FR-6.8,
-// FR-10.4), over TLS for an mqtts:// URI (FR-6.8). Each station publishes under its own topics,
-// weather-station/<device_id>/data and .../info. The client connects once
+// FR-10.4), over TLS for an mqtts:// URI (FR-6.8). MQTT interface version 3
+// (FR-14.x): each station publishes under its own topics,
+// weather-station/<device_id>/data/<index>, .../info, .../status, .../metar
+// and .../health, every JSON message with "schema":3 first. The client connects once
 // Wi-Fi has an IP address and reconnects on its own.
 // Broker failures are never critical for the station.
 #pragma once
@@ -36,6 +38,11 @@ esp_err_t publish_info();
 // weather-station/<device_id>/metar (retained). Returns
 // ESP_ERR_INVALID_STATE while not connected to the broker.
 esp_err_t publish_metar(const char *json);
+
+// FR-14.3: publishes the health message (health::json) to
+// weather-station/<device_id>/health (retained): on every connection and
+// with the health log. Returns ESP_ERR_INVALID_STATE while not connected.
+esp_err_t publish_health();
 
 // FR-6.8: true for an mqtts:// URI (MQTT over TLS).
 bool uses_tls(const char *uri);
