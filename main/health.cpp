@@ -531,8 +531,11 @@ int cmd_sys(int, char **)
             identity::format_sensor_id(s.type, s.fingerprint, id, sizeof(id));
             char cal[96];
             quality::format_offsets(quality::offsets(i), cal, sizeof(cal));
-            printf("Sensor %u: %s at i2c@0x%02x, %s, rejected samples %lu\n", static_cast<unsigned>(i), id,
-                   s.address, cal, static_cast<unsigned long>(quality::rejected(i)));  // FR-1.6
+            char address[16];
+            identity::format_address(s.type, s.address, address, sizeof(address));
+            printf("Sensor %u: %s%s at %s, %s, rejected samples %lu\n", static_cast<unsigned>(i), id,
+                   s.type == identity::SENSOR_SIM ? " (simulated, FR-15.1)" : "", address, cal,
+                   static_cast<unsigned long>(quality::rejected(i)));  // FR-1.6
         }
     }
     // FR-11.2, FR-11.4

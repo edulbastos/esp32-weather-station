@@ -384,7 +384,9 @@ void cmd_info()
             identity::format_sensor_id(defs[i].type, defs[i].fingerprint, id, sizeof(id));
             char cal[96];
             quality::format_offsets(cals[i], cal, sizeof(cal));
-            printf("Sensor %u: %s at i2c@0x%02x, %s\n", static_cast<unsigned>(i), id, defs[i].address, cal);
+            char address[16];
+            identity::format_address(defs[i].type, defs[i].address, address, sizeof(address));
+            printf("Sensor %u: %s at %s, %s\n", static_cast<unsigned>(i), id, address, cal);
         }
     }
     printf("Log interval: %lu s, newest record #%lu\n",

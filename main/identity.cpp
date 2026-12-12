@@ -122,7 +122,16 @@ void format_device_id(const uint8_t mac[6], char *buf, size_t len)
 
 const char *sensor_type_name(uint8_t type)
 {
-    return type == SENSOR_BME280 ? "bme280" : "unknown";
+    return type == SENSOR_BME280 ? "bme280" : type == SENSOR_SIM ? "sim" : "unknown";
+}
+
+void format_address(uint8_t type, uint8_t address, char *buf, size_t len)
+{
+    if (type == SENSOR_SIM) {
+        snprintf(buf, len, "sim");
+    } else {
+        snprintf(buf, len, "i2c@0x%02x", address);
+    }
 }
 
 void format_sensor_id(uint8_t type, uint32_t fingerprint, char *buf, size_t len)
@@ -161,12 +170,14 @@ bool set_sensor(const Sensor &s)
     const bool replaced = known && (previous.type != s.type || previous.fingerprint != s.fingerprint);
     char id[24];
     format_sensor_id(s.type, s.fingerprint, id, sizeof(id));
+    char address[16];
+    format_address(s.type, s.address, address, sizeof(address));
     if (replaced) {
         char old_id[24];
         format_sensor_id(previous.type, previous.fingerprint, old_id, sizeof(old_id));
-        ESP_LOGW(TAG, "Sensor at position %u (i2c@0x%02x) replaced: %s -> %s", s.index, s.address, old_id, id);
+        ESP_LOGW(TAG, "Sensor at position %u (%s) replaced: %s -> %s", s.index, address, old_id, id);
     } else if (!known) {
-        ESP_LOGI(TAG, "Sensor %s at position %u (i2c@0x%02x), first seen", id, s.index, s.address);
+        ESP_LOGI(TAG, "Sensor %s at position %u (%s), first seen", id, s.index, address);
     }
 
     if (nvs_open_ok) {
@@ -223,9 +234,11 @@ int info_json(char *buf, size_t len)
         }
         char id[24];
         format_sensor_id(s.type, s.fingerprint, id, sizeof(id));
+        char address[16];
+        format_address(s.type, s.address, address, sizeof(address));
         n += snprintf(buf + n, len - n,
-                      "%s{\"id\":\"%s\",\"type\":\"%s\",\"index\":%u,\"address\":\"i2c@0x%02x\",\"channels\":[",
-                      first ? "" : ",", id, sensor_type_name(s.type), s.index, s.address);
+                      "%s{\"id\":\"%s\",\"type\":\"%s\",\"index\":%u,\"address\":\"%s\",\"channels\":[",
+                      first ? "" : ",", id, sensor_type_name(s.type), s.index, address);
         first = false;
         const quality::Offsets offsets = quality::offsets(i);
         for (size_t c = 0; c < sizeof(BME280_CHANNELS) / sizeof(BME280_CHANNELS[0]); c++) {

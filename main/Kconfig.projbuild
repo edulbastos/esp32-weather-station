@@ -57,6 +57,17 @@ menu "Weather Station"
             (and no display command was given) for this time (FR-9.2).
             Pressing the button switches it on again. 0 = never.
 
+    config WS_SENSOR_SIMULATED
+        bool "Simulated sensor (tests without a BME280)"
+        default n
+        help
+            For tests only (FR-15.1): a simulated sensor takes the place of
+            the BME280, which is then not read even when connected, and gives
+            coherent values from a weather model (FR-15.2). The sensor is
+            listed as type "sim", the display shows SIM and the METAR check is
+            off. Leave off on a real station: without this option a missing
+            BME280 is a sensor error, never simulated data.
+
     config WS_WIFI_SSID
         string "Wi-Fi SSID"
         default ""

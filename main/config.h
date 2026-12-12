@@ -67,6 +67,24 @@ constexpr float SENSOR_MIN_HUM_RH   = 0.0f;     // %RH
 constexpr float SENSOR_MAX_HUM_RH   = 100.0f;   // %RH
 constexpr float SENSOR_MIN_PRESS_HPA = 300.0f;  // hPa
 constexpr float SENSOR_MAX_PRESS_HPA = 1100.0f; // hPa
+
+// FR-15.1: simulated sensor in place of the BME280, chosen at build time
+// (menuconfig), never automatically.
+#ifdef CONFIG_WS_SENSOR_SIMULATED
+constexpr bool  SENSOR_SIMULATED = true;
+#else
+constexpr bool  SENSOR_SIMULATED = false;
+#endif
+// FR-15.2: the weather model of the simulated sensor
+constexpr float SIM_TEMP_MEAN_C       = 20.0f;   // daily mean
+constexpr float SIM_TEMP_AMPLITUDE_C  = 5.0f;    // daily cycle, +/-
+constexpr float SIM_TEMP_DRIFT_C      = 2.0f;    // drift over days (standard deviation)
+constexpr float SIM_DEW_POINT_C       = 12.0f;   // mean dew point
+constexpr float SIM_DEW_POINT_DRIFT_C = 2.5f;    // its drift over days (standard deviation)
+constexpr float SIM_PRESSURE_MSL_HPA  = 1013.0f; // mean sea-level pressure
+constexpr float SIM_WAVE1_HPA         = 8.0f;    // synoptic wave of 3.1 days
+constexpr float SIM_WAVE2_HPA         = 5.0f;    // synoptic wave of 4.7 days
+constexpr float SIM_TIDE_HPA          = 1.0f;    // semidiurnal atmospheric tide
 // FR-11.1: largest calibration offsets accepted by the `cal` command
 constexpr float CAL_MAX_TEMP_C    = 5.0f;   // degC
 constexpr float CAL_MAX_HUM_RH    = 10.0f;  // %RH

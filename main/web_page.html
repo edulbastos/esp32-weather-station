@@ -208,7 +208,8 @@ function showStation(d) {
   document.title = label + " · Weather Station";
   $("title-name").textContent = d.name ? " · " + d.name : "";
   $("station").textContent = (d.name ? d.name + " · " : "") + "device " + d.device_id +
-    (d.sensor_id ? " · sensor " + d.sensor_id : "");
+    (d.sensor_id ? " · sensor " + d.sensor_id : "") +
+    (d.sensor_id && d.sensor_id.startsWith("sim-") ? " (simulated sensor)" : "");  // FR-15.1
   // FR-11.1: "calibrated" with the offsets as a tooltip.
   const c = d.calibration;
   if (c && (c.temperature_c || c.humidity_rh || c.pressure_hpa)) {

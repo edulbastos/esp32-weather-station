@@ -11,7 +11,7 @@
 namespace identity {
 
 // Sensor types, as stored in the history (FR-10.6).
-enum SensorType : uint8_t { SENSOR_BME280 = 1 };
+enum SensorType : uint8_t { SENSOR_BME280 = 1, SENSOR_SIM = 2 };  // SIM: FR-15.1
 
 // Sensors of this station: one BME280 at position 0.
 constexpr size_t SENSOR_COUNT = 1;
@@ -40,6 +40,8 @@ void format_device_id(const uint8_t mac[6], char *buf, size_t len);
 // Writes e.g. "bme280-3fa91c07".
 void format_sensor_id(uint8_t type, uint32_t fingerprint, char *buf, size_t len);
 const char *sensor_type_name(uint8_t type);
+// The bus address as shown: "i2c@0x76", or "sim" for the simulated sensor.
+void format_address(uint8_t type, uint8_t address, char *buf, size_t len);
 
 // FR-10.7: records the sensor found at its position, after every successful
 // initialization. Returns true if it replaced another chip (logged as a

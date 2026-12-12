@@ -28,6 +28,7 @@
 #include <cstring>
 #include <ctime>
 #include "bme280.h"
+#include "sim_sensor.h"
 #include "charts.h"
 #include "config.h"
 #include "driver/gpio.h"
@@ -65,6 +66,7 @@ struct SharedData {
 
 i2c_master_bus_handle_t s_bus = nullptr;
 Bme280 s_sensor;
+SimSensor s_sim;  // FR-15.1: in place of s_sensor with CONFIG_WS_SENSOR_SIMULATED
 Ssd1306 s_display;
 
 SemaphoreHandle_t s_i2c_mutex = nullptr;   // i2cMutex
@@ -98,7 +100,9 @@ esp_err_t init_i2c_bus()
 // itself; the MQTT info message is sent again on a replacement.
 void register_sensor()
 {
-    const identity::Sensor s = {identity::SENSOR_BME280, 0, config::BME280_ADDR, s_sensor.fingerprint()};
+    const identity::Sensor s = config::SENSOR_SIMULATED
+        ? identity::Sensor{identity::SENSOR_SIM, 0, 0, s_sim.fingerprint()}  // FR-15.1
+        : identity::Sensor{identity::SENSOR_BME280, 0, config::BME280_ADDR, s_sensor.fingerprint()};
     const bool replaced = identity::set_sensor(s);
     quality::bind_sensor(s);  // FR-11.1: the calibration belongs to the chip
     if (replaced) {
@@ -280,10 +284,13 @@ void render_screen(const SharedData &data, bool measure_icon)
         // Measurement icon at the left edge, Wi-Fi icon at the right edge; the
         // title is centered between them. The left slot is always reserved so
         // the title does not move when the measurement icon blinks.
-        if (measure_icon) {
+        // FR-15.1: a simulated sensor shows SIM in place of the measurement icon.
+        if (config::SENSOR_SIMULATED) {
+            s_display.draw_string(0, (HEADER_H - 7) / 2, "SIM");
+        } else if (measure_icon) {
             draw_measure_icon(0, (HEADER_H - MEASURE_ICON_H) / 2);
         }
-        const int title_left = MEASURE_ICON_W + 2;
+        const int title_left = config::SENSOR_SIMULATED ? Ssd1306::text_width("SIM") + 2 : MEASURE_ICON_W + 2;
         int title_right = Ssd1306::WIDTH;
         const int wifi = net_time::wifi_level();
         if (wifi >= 0) {
@@ -377,7 +384,9 @@ void taskMeasure(void *)
         time_t sample_time = 0;
         esp_err_t err = ESP_ERR_TIMEOUT;
 
-        if (xSemaphoreTake(s_i2c_mutex, mutex_timeout()) == pdTRUE) {
+        if (config::SENSOR_SIMULATED) {
+            err = s_sim.read(sample);  // FR-15.1: no bus access, never fails
+        } else if (xSemaphoreTake(s_i2c_mutex, mutex_timeout()) == pdTRUE) {
             err = s_sensor.read(sample);
             if (err == ESP_ERR_INVALID_RESPONSE) {
                 quality::count_rejected(0);  // FR-1.6
@@ -850,12 +859,18 @@ extern "C" void app_main(void)
     s_display.draw_string(0, 16, "Starting...");
     s_display.flush();
 
-    // FR-4.2
-    err = s_sensor.init(s_bus, config::BME280_ADDR, config::I2C_FREQ_HZ);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "BME280 sensor initialization failed at 0x%02X: %s",
-                 config::BME280_ADDR, esp_err_to_name(err));
-        enter_error_mode("BME280 not found", true);
+    // FR-4.2; FR-15.1: the simulated sensor replaces the BME280, which is then not probed.
+    if (config::SENSOR_SIMULATED) {
+        s_sim.init(identity::device_mac());
+        ESP_LOGW(TAG, "Simulated sensor (CONFIG_WS_SENSOR_SIMULATED): the values are not measured, "
+                      "the BME280 is not read, the METAR check is off");
+    } else {
+        err = s_sensor.init(s_bus, config::BME280_ADDR, config::I2C_FREQ_HZ);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "BME280 sensor initialization failed at 0x%02X: %s",
+                     config::BME280_ADDR, esp_err_to_name(err));
+            enter_error_mode("BME280 not found", true);
+        }
     }
     register_sensor();
 
@@ -915,8 +930,9 @@ extern "C" void app_main(void)
             ESP_LOGW(TAG, "Data transmission unavailable: %s", esp_err_to_name(err));
         }
 
-        // FR-11.4: the METAR check needs Wi-Fi too and is not critical.
-        const esp_err_t metar_err = metar::start();
+        // FR-11.4: the METAR check needs Wi-Fi too and is not critical; it
+        // would compare a simulated pressure with the airport (FR-15.1).
+        const esp_err_t metar_err = config::SENSOR_SIMULATED ? ESP_ERR_INVALID_STATE : metar::start();
         if (metar_err != ESP_OK && metar_err != ESP_ERR_INVALID_STATE && metar_err != ESP_ERR_INVALID_ARG) {
             ESP_LOGW(TAG, "METAR check unavailable: %s", esp_err_to_name(metar_err));
         }

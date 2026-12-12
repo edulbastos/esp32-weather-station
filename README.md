@@ -272,6 +272,12 @@ All other tunable parameters live in [main/config.h](main/config.h):
 
 The flash layout is in [partitions.csv](partitions.csv).
 
+### Testing without a sensor
+
+A board without a BME280 can still be tried end to end (display, history, web page, MQTT): in `idf.py menuconfig` → "Weather Station", switch on **Simulated sensor (tests without a BME280)** (`CONFIG_WS_SENSOR_SIMULATED`), then build and flash. A simulated sensor takes the place of the BME280 and gives coherent values from a small weather model: a daily temperature cycle (coolest at 03:00, warmest at 15:00) with a slow drift over days, the humidity from a slowly drifting dew point (so it falls in the afternoon and never exceeds 100 %), and a sea-level pressure with fronts of a few days and the 12 h atmospheric tide, so the pressure tendency and the forecast change as in real weather. The model parameters are in [main/config.h](main/config.h) (`SIM_*`).
+
+It cannot be mistaken for real data: the sensor is of type `sim` with the identifier `sim-<CRC-32 of the MAC>` (in `sys`, the MQTT info message, the history and `/api/info`), the display shows `SIM` at the left of the header, the web page `(simulated sensor)`, and the METAR check is off. The option is never on by default and never automatic: without it, a missing BME280 stops the station with `BME280 not found`. Switch it off again (and rebuild) before the board goes into service; a BME280 connected later is then recorded as a sensor replacement at position 0.
+
 ## Architecture
 
 The firmware runs five FreeRTOS tasks, a sixth when a METAR airport is set, plus the serial console:
@@ -296,6 +302,7 @@ main/
 ├── main.cpp      # app_main, initialization and FreeRTOS tasks
 ├── config.h      # central configuration
 ├── bme280.*      # BME280 driver (Bosch compensation formulas, range check)
+├── sim_sensor.*  # simulated sensor for tests without a BME280 (weather model)
 ├── ssd1306.*     # SSD1306 driver with a local frame buffer
 ├── font5x7.h     # 5x7 font (ASCII + degree sign)
 ├── net_time.*    # Wi-Fi station + NTP time of day
@@ -314,7 +321,7 @@ main/
 ├── web_page.html # the web page, embedded in the firmware
 ├── setup_page.html # the setup page, embedded in the firmware
 ├── idf_component.yml  # external components: espressif/mqtt, espressif/qrcode
-└── Kconfig.projbuild  # menuconfig menu: intervals, and factory defaults of name, altitude, METAR airport, Wi-Fi, MQTT broker
+└── Kconfig.projbuild  # menuconfig menu: intervals, simulated sensor, and factory defaults of name, altitude, METAR airport, Wi-Fi, MQTT broker
 partitions.csv    # flash layout: nvs, phy_init, factory app (2 MB), history (5 MB)
 ```
 

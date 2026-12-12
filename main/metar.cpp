@@ -482,7 +482,7 @@ int json(char *buf, size_t len)
 void print_status()
 {
     if (!s_enabled) {
-        printf("METAR check: off\n");
+        printf("METAR check: off%s\n", config::SENSOR_SIMULATED ? " (simulated sensor, FR-15.1)" : "");
         return;
     }
     State st;
