@@ -6,3 +6,5 @@ build/
 *.db-wal
 *.db-shm
 config.toml
+config-*.toml
+*-backup/

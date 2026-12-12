@@ -251,3 +251,40 @@ ssh -N -L 1883:127.0.0.1:1883 <server> &
 ```
 
 Then open `http://localhost:8081/`. `config.toml` and `*.db` are ignored by git.
+
+### Testing with simulated stations
+
+`tools/simulate.py` plays up to 3 stations with up to 3 sensors each, so the pages can be tried with more stations and sensors than exist as hardware. It is a test tool, not part of the frontend: the service never imports it and is never installed with it. The stations speak the MQTT interface version 3 of the station (`info`, `status` with a last will, `data/<index>`, `health`), with values from a small weather model (daily temperature cycle, humidity from a drifting dew point, pressure with fronts and the 12 h tide, and the station's tendency and Zambretti forecast).
+
+They are kept away from the real data in two ways: the device identifiers `ws-020000000001` to `ws-020000000003` have the locally administered MAC bit, which no ESP32 has, and the topic prefix is `weather-station-sim`, which the frontend on the server does not subscribe to. A test frontend reads them with its own prefix and database:
+
+```sh
+cd frontend
+# 1. a test frontend for the simulated stations (as in "Local test", with its own prefix and database)
+cat > config-sim.toml <<'EOF'
+public_origin = "http://localhost:8081"
+db_path = "sim.db"
+backup_dir = "sim-backup"
+[mqtt]
+username = "weather-frontend"
+password = "..."
+client_id = "weather-frontend-sim"
+topic_prefix = "weather-station-sim"
+EOF
+ssh -N -L 1883:127.0.0.1:1883 <server> &        # the tunnel of "Local test", if not open yet
+.venv/bin/python -m weather_frontend --config config-sim.toml user add admin
+.venv/bin/python -m weather_frontend --config config-sim.toml serve &
+
+# 2. the simulator, through the same tunnel; it asks for the password without echo
+#    (or reads it from WS_SIM_PASSWORD). 3 stations, 3 sensors each, the last 7 days first:
+.venv/bin/python tools/simulate.py --username <account> --stations 3 --sensors 3 --backfill-hours 168
+```
+
+Open `http://localhost:8081/`: three stations named `Sim 1` to `Sim 3`, each with three sensor cards (position 1 as a sensor in the shade, position 2 as one indoors), full charts for 1 hour, 24 hours and 7 days, and the health line in the footer. The simulator then publishes in real time every 60 s (`--period`) and a health message every 10 minutes. Ctrl+C stops it and sets the stations `offline`; started again with the same `--seed`, it shows the same kind of weather.
+
+*   **Start the test frontend first.** The backfill sends one reading per minute for the last hour and one per 15 minutes before (enough for the charts): about 6,600 messages for 3 × 3 sensors and 7 days, at 50 per second (`--rate`), so about 2 minutes. A frontend that is not connected misses them, and a higher rate makes the broker drop what exceeds its queue for the frontend (Mosquitto keeps 100 messages per client by default).
+*   **Broker account:** any account that may publish to `weather-station-sim/#`. With the access list of the broker, an account with `topic readwrite #` (e.g. the one of the frontend) works; a station account (`topic write weather-station/<device_id>/#`) does not.
+*   **Without the tunnel:** `--host iot.elbastos.com.br --tls` connects to the TLS listener on port 8883 directly.
+*   **Cleaning up:** `--clear` removes the retained messages of the simulated stations from the broker; `rm sim.db*` starts the test frontend afresh.
+*   **Without a broker:** `--dry-run` prints the messages instead of publishing them (one line per message, the backfill and one round in real time).
+*   **Never on the real prefix by accident:** with `--prefix weather-station` the simulator asks for confirmation, since the frontend on the server would keep the simulated stations and cannot delete a station.
