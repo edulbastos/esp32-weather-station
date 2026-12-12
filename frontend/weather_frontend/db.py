@@ -9,7 +9,7 @@ from typing import Iterator
 
 from . import derive
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: table health (FR-3.11, v1.1.0)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -66,6 +66,11 @@ CREATE TABLE IF NOT EXISTS latest (
     PRIMARY KEY (device_id, sensor_id)
 );
 CREATE TABLE IF NOT EXISTS metar (
+    device_id    TEXT PRIMARY KEY,
+    received_at  INTEGER NOT NULL,
+    payload_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS health (
     device_id    TEXT PRIMARY KEY,
     received_at  INTEGER NOT NULL,
     payload_json TEXT NOT NULL
@@ -128,7 +133,8 @@ def migrate(conn: sqlite3.Connection) -> None:
     version = int(row["value"]) if row else 0
     if version > SCHEMA_VERSION:
         raise RuntimeError(f"database schema {version} is newer than this frontend ({SCHEMA_VERSION})")
-    # Future migrations: `if version < 2: ...`, each in its own transaction.
+    # Version 2 only adds the table health, created by SCHEMA above.
+    # Future migrations: `if version < 3: ...`, each in its own transaction.
     if version < SCHEMA_VERSION:
         conn.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
@@ -285,6 +291,8 @@ def get_station(conn: sqlite3.Connection, device_id: str) -> dict | None:
     st["info"] = _loads(row["info_json"])
     m = conn.execute("SELECT * FROM metar WHERE device_id = ?", (device_id,)).fetchone()
     st["metar"] = {"received_at": m["received_at"], **(_loads(m["payload_json"]) or {})} if m else None
+    hl = conn.execute("SELECT * FROM health WHERE device_id = ?", (device_id,)).fetchone()
+    st["health"] = {"received_at": hl["received_at"], **(_loads(hl["payload_json"]) or {})} if hl else None
     st["sensor_changes"] = [
         dict(r) for r in conn.execute(
             "SELECT idx AS \"index\", time, old_id, new_id FROM sensor_changes WHERE device_id = ? ORDER BY time",

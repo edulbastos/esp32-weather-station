@@ -130,7 +130,7 @@ const WS = (() => {
           handlers.reload();
         }
       });
-      for (const type of ["reading", "status", "info", "metar"]) {
+      for (const type of ["reading", "status", "info", "metar", "health"]) {
         es.addEventListener(type, (e) => handlers.event(type, JSON.parse(e.data)));
       }
       es.addEventListener("mqtt", (e) => handlers.mqtt(JSON.parse(e.data).connected));

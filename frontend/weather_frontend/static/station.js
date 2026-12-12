@@ -298,11 +298,18 @@
     }
   }
 
-  function renderFooter() {
+  function fmtUptime(s) {
+    const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+    return d ? d + " d " + h + " h" : h ? h + " h " + m + " min" : m + " min";
+  }
+
+  // "reason 8: 1, reason 200: 2" from {"8":1,"200":2}.
+  function counts(obj, label) {
+    return Object.entries(obj || {}).filter(([, n]) => n > 0).map(([k, n]) => label + " " + k + ": " + n).join(", ");
+  }
+
+  function renderSystem() {
     const st = station;
-    $("footer").classList.remove("hidden");
-    $("csv").href = "/stations/" + encodeURIComponent(st.device_id) + "/history.csv";
-    $("csv").download = "history-" + st.device_id + ".csv";
     const sys = [];
     if (st.firmware) sys.push("firmware " + st.firmware);
     if (st.measure_period_s) {
@@ -310,7 +317,42 @@
         ", log " + WS.fmtDuration(st.log_period_s));
     }
     if (st.altitude_m != null) sys.push("altitude " + st.altitude_m + " m");
-    $("system").textContent = sys.join(" · ");
+    const line = $("system");
+    line.replaceChildren(sys.join(" · "));
+
+    // FR-4.9: health of a station of v3.x (station FR-14.3); none for v2.x.
+    const hl = st.health;
+    if (!hl) return;
+    const add = (text, title, cls) => {
+      if (line.childNodes.length && line.textContent) line.append(" · ");
+      const span = el("span", cls, text);
+      if (title) span.title = title;
+      line.append(span);
+    };
+    if (WS.num(hl.heap_free_kb)) {
+      add("heap " + hl.heap_free_kb + " KB free (min " + hl.heap_min_kb + " KB, largest block " +
+        hl.heap_largest_kb + " KB)");
+    }
+    let start = hl.reset_reason || "unknown start";
+    if (hl.watchdog_task) start += " (" + hl.watchdog_task + ")";
+    add("up " + fmtUptime(hl.uptime_s) + ", " + start, "Time since the last start, and its reason");
+    add(hl.mqtt_tls ? "MQTT TLS" : "MQTT unencrypted");
+    if (hl.wifi_drops > 0) add("Wi-Fi drops " + hl.wifi_drops, counts(hl.wifi_drop_reasons, "reason"));
+    const rejected = Object.values(hl.rejected_samples || {}).reduce((a, n) => a + (WS.num(n) ? n : 0), 0);
+    if (rejected > 0) add("rejected samples " + rejected, counts(hl.rejected_samples, "position"));
+    const age = WS.now() - hl.received_at;
+    const period = (st.info && st.info.health_period_s) || 600;
+    const late = WS.stationState(st) === "online" && age > 2 * period;
+    add("health " + WS.fmtAge(age) + (late ? ", late" : ""), "Time of the last health message of the station",
+      late ? "error" : null);
+  }
+
+  function renderFooter() {
+    const st = station;
+    $("footer").classList.remove("hidden");
+    $("csv").href = "/stations/" + encodeURIComponent(st.device_id) + "/history.csv";
+    $("csv").download = "history-" + st.device_id + ".csv";
+    renderSystem();
 
     // Station FR-10.5, FR-11.1: name, identifiers, calibration.
     const line = $("station");
@@ -493,6 +535,9 @@
       station.status = ev.status;
       station.status_time = ev.time;
       renderHeader();
+    } else if (type === "health") {
+      station.health = ev.health;  // FR-4.9
+      renderSystem();
     } else {
       clearTimeout(stationTimer);
       stationTimer = setTimeout(loadStation, 1000);  // info or METAR: reload the station
@@ -506,7 +551,7 @@
     down: () => setStatus("Live updates interrupted, reconnecting…", true),
   });
   WS.keepFresh(reloadAll);
-  setInterval(() => { if (station) renderHeader(); }, 5000);
+  setInterval(() => { if (station) { renderHeader(); renderSystem(); } }, 5000);
   selectRange(hours);
   reloadAll();
 })();

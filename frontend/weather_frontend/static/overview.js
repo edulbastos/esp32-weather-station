@@ -131,7 +131,7 @@
       st.status_time = ev.time;
       st.last_seen = Math.max(st.last_seen, ev.time || 0);
       rerender(st);
-    } else {
+    } else if (type !== "health") {  // the overview does not show the health (FR-4.9)
       reloadSoon();
     }
   }

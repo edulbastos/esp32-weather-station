@@ -10,7 +10,7 @@ Specification: [`../weather-frontend.md`](../weather-frontend.md). Releases are 
 |------|---------|
 | `weather_frontend/config.py` | Configuration file and defaults |
 | `weather_frontend/db.py` | SQLite schema, migrations, queries (stations, sensor cards, chart buckets, CSV) |
-| `weather_frontend/ingest.py` | MQTT ingestion (`info`, `status`, `data`, `metar`) |
+| `weather_frontend/ingest.py` | MQTT ingestion (`info`, `status`, `data`, `metar`, `health`; station MQTT interface versions 2 and 3) |
 | `weather_frontend/auth.py` | Users, sessions, login rate limit |
 | `weather_frontend/events.py` | Broadcaster from the ingestion to the live event streams |
 | `weather_frontend/web.py` | Pages, API, Server-Sent Events, security headers |

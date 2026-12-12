@@ -121,3 +121,74 @@ def test_chart_buckets(ing, conn):
     # a reading older than the period is left out
     p1 = db.chart_period(conn, st, 1, 60, now + 2900)
     assert [r[1] for r in p1["sensors"][0]["records"]] == [25.0]
+
+
+# -- MQTT interface version 3 of the station (FR-3.10, FR-3.11) -----------------
+
+
+def test_topics_include_v3(ing):
+    topics = [t for t, _ in ing.topics()]
+    assert "weather-station/+/data" in topics  # stations of v2.x
+    assert "weather-station/+/data/+" in topics and "weather-station/+/health" in topics
+
+
+def test_v3_data_per_position(ing, conn):
+    ev = ing.handle(TOPIC + "data/0", data_msg(schema=3, index=0), False, T0)
+    assert ev and ev[0]["type"] == "reading"
+    # a second position without the station fields (rssi, tendency) stores them as empty
+    msg = json.loads(data_msg(schema=3, index=1, sensor="bme280-00000001"))
+    del msg["rssi_dbm"]
+    assert ing.handle(TOPIC + "data/1", json.dumps(msg).encode(), False, T0)
+    rows = {r["sensor_id"]: r for r in conn.execute("SELECT * FROM readings")}
+    assert rows[SENSOR]["rssi_dbm"] == -67 and rows["bme280-00000001"]["rssi_dbm"] is None
+    # v2 and v3 messages of the same reading are one reading (FR-3.4)
+    assert ing.handle(TOPIC + "data", data_msg(), False, T0 + 1) == []
+    assert conn.execute("SELECT COUNT(*) FROM readings").fetchone()[0] == 2
+
+
+def test_v3_malformed(ing, conn):
+    assert ing.handle(TOPIC + "data/1", data_msg(schema=3, index=0), False, T0) == []  # index differs
+    assert ing.handle(TOPIC + "data/0", data_msg(schema=3), False, T0) == []  # index missing
+    assert ing.handle(TOPIC + "data/x", data_msg(schema=3, index=0), False, T0) == []
+    assert ing.handle(TOPIC + "data/254", data_msg(schema=3, index=254), False, T0) == []
+    assert ing.handle(TOPIC + "data/0", data_msg(schema=4, index=0), False, T0) == []  # unknown version
+    assert ing.handle(TOPIC + "data", data_msg(schema="3"), False, T0) == []
+    assert ing.handle(TOPIC + "data/0/extra", data_msg(schema=3, index=0), False, T0) == []
+    assert conn.execute("SELECT COUNT(*) FROM readings").fetchone()[0] == 0
+
+
+def test_unknown_schema_logged(ing, caplog):
+    ing.handle(TOPIC + "info", json.dumps({**INFO, "schema": 4}).encode(), False, T0)
+    assert "schema 4 not supported" in caplog.text
+
+
+def test_cleared_v2_topic_ignored(ing, conn, caplog):
+    ing.handle(TOPIC + "data", data_msg(), True, T0)
+    assert ing.handle(TOPIC + "data", b"", True, T0 + 1) == []
+    assert "Dropped" not in caplog.text
+    assert conn.execute("SELECT COUNT(*) FROM readings").fetchone()[0] == 1  # history kept
+
+
+HEALTH = {"schema": 3, "device_id": DEV, "time": T0, "uptime_s": 86400, "reset_reason": "power-on",
+          "heap_free_kb": 119, "heap_min_kb": 78, "heap_largest_kb": 108, "rssi_dbm": -59, "wifi_drops": 0,
+          "wifi_drop_reasons": {}, "mqtt_tls": True, "rejected_samples": {"0": 0}}
+
+
+def test_health_latest_only(ing, conn):
+    ev = ing.handle(TOPIC + "health", json.dumps(HEALTH).encode(), True, T0)
+    assert ev and ev[0]["type"] == "health" and ev[0]["health"]["heap_largest_kb"] == 108
+    assert ing.handle(TOPIC + "health", json.dumps(HEALTH).encode(), True, T0 + 5) == []  # retained again
+    newer = {**HEALTH, "uptime_s": 87000, "heap_min_kb": 70}
+    assert ing.handle(TOPIC + "health", json.dumps(newer).encode(), False, T0 + 600)
+    rows = conn.execute("SELECT * FROM health").fetchall()
+    assert len(rows) == 1 and json.loads(rows[0]["payload_json"])["heap_min_kb"] == 70
+    st = db.get_station(conn, DEV)
+    assert st["health"]["received_at"] == T0 + 600 and st["health"]["mqtt_tls"] is True
+    assert ing.handle(TOPIC + "health", json.dumps({"schema": 3}).encode(), False, T0) == []  # malformed
+    ing.handle(TOPIC + "health", b"", True, T0 + 700)  # cleared on the broker
+    assert db.get_station(conn, DEV)["health"] is None
+
+
+def test_v2_station_has_no_health(ing, conn):
+    ing.handle(TOPIC + "data", data_msg(), False, T0)
+    assert db.get_station(conn, DEV)["health"] is None

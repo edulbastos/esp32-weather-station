@@ -22,7 +22,9 @@ from .events import Broadcaster
 log = logging.getLogger(__name__)
 
 DEVICE_ID_RE = re.compile(r"^ws-[0-9a-f]{12}$")  # station FR-10.1
-KINDS = ("info", "status", "data", "metar")
+KINDS = ("info", "status", "data", "metar", "health")
+SCHEMA_MAX = 3  # FR-3.10: highest MQTT interface version of the station that is understood (station FR-14.2)
+MAX_INDEX = 253  # station FR-10.6: sensor positions 0 to 253
 MIN_TIME = 1_000_000_000  # earlier "time" values are not a synchronized clock
 
 
@@ -47,27 +49,39 @@ class Ingestor:
         self._last_warning: dict[tuple[str, str], float] = {}
 
     def topics(self) -> list[tuple[str, int]]:
-        """FR-3.1: the four topics of every station, QoS 1."""
-        return [(f"{self.prefix}/+/{kind}", 1) for kind in KINDS]
+        """FR-3.1, FR-3.10: the topics of every station, QoS 1; data also per sensor position (version 3)."""
+        return [(f"{self.prefix}/+/{kind}", 1) for kind in KINDS] + [(f"{self.prefix}/+/data/+", 1)]
 
     def handle(self, topic: str, payload: bytes, retained: bool, now: int) -> list[dict]:
         """Stores one message and returns the events for the open pages."""
         parts = topic.split("/")
-        if len(parts) != 3 or parts[0] != self.prefix or parts[2] not in KINDS:
+        if parts[0] != self.prefix or not (
+            (len(parts) == 3 and parts[2] in KINDS) or (len(parts) == 4 and parts[2] == "data")
+        ):
             return []
         device_id, kind = parts[1], parts[2]
+        index = None  # FR-3.10: the sensor position of a version 3 data topic
+        if len(parts) == 4:
+            if not parts[3].isdigit() or int(parts[3]) > MAX_INDEX:
+                self._warn(device_id, "sensor position in the topic not a number from 0 to 253", topic)
+                return []
+            index = int(parts[3])
         if not DEVICE_ID_RE.match(device_id):
             self._warn(device_id, "device identifier not of the form ws-<12 hex digits>", topic)
             return []
         if not payload:
-            # An empty retained message only deletes the retained one on the broker.
-            if kind == "metar":
-                self.conn.execute("DELETE FROM metar WHERE device_id = ?", (device_id,))
+            # An empty retained message only deletes the retained one on the broker;
+            # on .../data it is a station of v3.x clearing its v2 topic (FR-3.10).
+            if kind in ("metar", "health"):
+                self.conn.execute(f"DELETE FROM {kind} WHERE device_id = ?", (device_id,))
             return []
         try:
             self.conn.execute("BEGIN")
             try:
-                events = getattr(self, "_" + kind)(device_id, payload, retained, now)
+                if kind == "data":
+                    events = self._data(device_id, payload, retained, now, index)
+                else:
+                    events = getattr(self, "_" + kind)(device_id, payload, retained, now)
                 self.conn.execute("COMMIT")
             except BaseException:
                 self.conn.execute("ROLLBACK")
@@ -86,12 +100,21 @@ class Ingestor:
             raise Malformed("not JSON")
         if isinstance(obj, dict) and "device_id" in obj and obj["device_id"] != device_id:
             raise Malformed("device_id of the payload differs from the topic")
+        # FR-3.10: no "schema" is version 2; a later version than known is not guessed at.
+        if isinstance(obj, dict) and "schema" in obj:
+            schema = obj["schema"]
+            if isinstance(schema, bool) or not isinstance(schema, int) or schema < 2:
+                raise Malformed("schema not a version number")
+            if schema > SCHEMA_MAX:
+                raise Malformed(f"schema {schema} not supported")
         return obj
 
-    def _data(self, device_id: str, payload: bytes, retained: bool, now: int) -> list[dict]:
+    def _data(self, device_id: str, payload: bytes, retained: bool, now: int, index: int | None = None) -> list[dict]:
         obj = self._json(device_id, payload)
         if not isinstance(obj, dict):
             raise Malformed("not a JSON object")
+        if index is not None and (obj.get("index") != index or isinstance(obj.get("index"), bool)):
+            raise Malformed("index of the payload differs from the topic")
         sensor_id = obj.get("sensor_id")
         if not isinstance(sensor_id, str) or not sensor_id or len(sensor_id) > 64:
             raise Malformed("sensor_id missing")
@@ -224,6 +247,24 @@ class Ingestor:
             (device_id, now, text),
         )
         return [{"type": "metar", "device_id": device_id}]
+
+    def _health(self, device_id: str, payload: bytes, retained: bool, now: int) -> list[dict]:
+        """FR-3.11: the latest health message of the station (station FR-14.3), no history."""
+        obj = self._json(device_id, payload)
+        if not isinstance(obj, dict) or not isinstance(obj.get("uptime_s"), int):
+            raise Malformed("not a health object")
+        db.touch_station(self.conn, device_id, now)
+        old = self.conn.execute("SELECT payload_json FROM health WHERE device_id = ?", (device_id,)).fetchone()
+        text = json.dumps(obj, separators=(",", ":"))
+        if old and old["payload_json"] == text:
+            return []  # the retained message again
+        self.conn.execute(
+            "INSERT INTO health (device_id, received_at, payload_json) VALUES (?, ?, ?) "
+            "ON CONFLICT (device_id) DO UPDATE SET received_at = excluded.received_at, "
+            "payload_json = excluded.payload_json",
+            (device_id, now, text),
+        )
+        return [{"type": "health", "device_id": device_id, "health": {"received_at": now, **obj}}]
 
     def _warn(self, device_id: str, reason: str, topic: str) -> None:
         """FR-3.7: at most once per minute per station and reason."""
