@@ -6,6 +6,7 @@
 //   taskDisplay - redraws the OLED every DISPLAY_PERIOD_MS
 //   taskPublish - sends the latest measurement via MQTT every MQTT_PUBLISH_PERIOD_MS
 //   taskLog     - stores the latest measurement in the flash history every LOG_PERIOD_MS
+//   taskReplay  - sends readings the broker missed from the history (replay, FR-16.x)
 // Every reading is calibrated (quality, FR-11.1) before it is used; the
 // sea-level pressure and the dew point are derived when shown or sent. With
 // an airport configured, taskMetar (metar) checks the sea-level pressure
@@ -47,6 +48,7 @@
 #include "net_time.h"
 #include "provisioning.h"
 #include "quality.h"
+#include "replay.h"
 #include "settings.h"
 #include "ssd1306.h"
 #include "telemetry.h"
@@ -920,6 +922,10 @@ extern "C" void app_main(void)
             ESP_LOGW(TAG, "Web page unavailable: %s", esp_err_to_name(web_err));
         }
 
+        // FR-16.1: before the client, whose messages it follows.
+        if (replay::init() != ESP_OK) {
+            ESP_LOGW(TAG, "Out of memory, missed readings are not replayed");
+        }
         err = telemetry::start();
         if (err == ESP_OK) {
             if (xTaskCreate(taskPublish, "taskPublish", config::PUBLISH_TASK_STACK, nullptr,
@@ -951,6 +957,10 @@ extern "C" void app_main(void)
     } else if (xTaskCreate(taskLog, "taskLog", config::LOG_TASK_STACK, nullptr,
                            config::LOG_TASK_PRIO, nullptr) != pdPASS) {
         ESP_LOGW(TAG, "taskLog creation failed, measurement history disabled");
+    }
+    // FR-16.2: sends the readings the broker missed from the history.
+    if (history_ok && telemetry::enabled() && replay::start() != ESP_OK) {
+        ESP_LOGW(TAG, "taskReplay creation failed, missed readings are not replayed");
     }
 
     if ((err = start_console(history_ok)) != ESP_OK) {

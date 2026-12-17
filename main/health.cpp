@@ -26,6 +26,7 @@
 #include "ping/ping_sock.h"
 #include "provisioning.h"
 #include "quality.h"
+#include "replay.h"
 #include "settings.h"
 #include "telemetry.h"
 #include "web_server.h"
@@ -544,6 +545,7 @@ int cmd_sys(int, char **)
     if (telemetry::enabled()) {
         printf("MQTT: %s (%s), client ID \"%s\"\n", telemetry::connected() ? "connected" : "disconnected",
                telemetry::encrypted() ? "TLS" : "unencrypted", telemetry::client_id());
+        replay::print_status();  // FR-16.5
     } else {
         printf("MQTT: off\n");
     }
@@ -615,7 +617,7 @@ esp_err_t register_console_command()
     esp_console_cmd_t cmd = {};
     cmd.command = "sys";
     cmd.help = "System health: uptime, last start reason, heap, Wi-Fi, gateway ping, device, sensor and "
-               "calibration, altitude, METAR check, MQTT, web, settings source, setup mode";
+               "calibration, altitude, METAR check, MQTT, replay, web, settings source, setup mode";
     cmd.func = cmd_sys;
     esp_err_t err = esp_console_cmd_register(&cmd);
 

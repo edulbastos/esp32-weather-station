@@ -19,6 +19,7 @@
 #include "metar.h"
 #include "net_time.h"
 #include "quality.h"
+#include "replay.h"
 #include "settings.h"
 #include "mbedtls/x509_crt.h"
 
@@ -74,6 +75,7 @@ void on_mqtt_event(void *, esp_event_base_t, int32_t id, void *data)
     case MQTT_EVENT_DISCONNECTED: {
         // Also sent after every failed connection attempt.
         const bool was_connected = s_connected.exchange(false);
+        replay::on_connection(false);  // FR-16.4
         if (s_has_ip) {
             xTimerReset(s_retry_timer, 0);
             if (was_connected) {
@@ -85,6 +87,9 @@ void on_mqtt_event(void *, esp_event_base_t, int32_t id, void *data)
         }
         break;
     }
+    case MQTT_EVENT_PUBLISHED:  // PUBACK of a QoS 1 message
+        replay::on_confirmed(static_cast<esp_mqtt_event_handle_t>(data)->msg_id);
+        break;
     case MQTT_EVENT_ERROR: {
         // FR-6.8: the cause, including a refused certificate.
         char cause[config::MQTT_ERROR_TEXT_BYTES];
@@ -119,6 +124,35 @@ void on_wifi_lost(void *, esp_event_base_t, int32_t, void *)
 {
     s_has_ip = false;
     xTimerStop(s_retry_timer, 0);
+}
+
+constexpr size_t DATA_BYTES = 480;  // buffer of a data message
+
+// FR-6.3, FR-10.4, FR-14.1, FR-14.2: a data message with the interface
+// version, the device and sensor identifiers and the sensor position, the
+// sea-level pressure (FR-11.2) and the dew point (FR-11.3), left out when
+// there is none. The time is left out until the clock is synchronized.
+// `replayed` marks a reading from the history (FR-16.3); `extra` holds more
+// fields, each with its leading comma. Returns the length, like snprintf.
+int data_json(char *buf, size_t len, const Bme280Data &data, time_t sample_time, unsigned index,
+              const char *sensor_id, bool replayed, const char *extra)
+{
+    char time_field[32] = "";
+    if (sample_time != 0) {
+        snprintf(time_field, sizeof(time_field), "\"time\":%" PRId64 ",", static_cast<int64_t>(sample_time));
+    }
+    char dew_field[24] = "";
+    float dew = 0;
+    if (quality::dew_point(data.temperature_c, data.humidity_rh, dew)) {
+        snprintf(dew_field, sizeof(dew_field), ",\"dew_point_c\":%.2f", dew);
+    }
+    return snprintf(buf, len,
+                    "{\"schema\":%d,\"device_id\":\"%s\",\"sensor_id\":\"%s\",\"index\":%u,%s%s"
+                    "\"temperature_c\":%.2f,\"humidity_rh\":%.2f,\"pressure_hpa\":%.2f,"
+                    "\"pressure_msl_hpa\":%.2f%s%s}",
+                    config::MQTT_SCHEMA, identity::device_id(), sensor_id, index, time_field,
+                    replayed ? "\"replayed\":true," : "", data.temperature_c, data.humidity_rh, data.pressure_hpa,
+                    quality::to_msl(data.pressure_hpa), dew_field, extra);
 }
 
 const char *refusal_text(int code)
@@ -303,49 +337,31 @@ const char *client_id() { return identity::device_id(); }
 esp_err_t publish(const Bme280Data &data, time_t sample_time, int rssi_dbm)
 {
     if (!s_connected) {
+        replay::on_live(-1, sample_time);  // FR-16.1
         return ESP_ERR_INVALID_STATE;
     }
 
-    // FR-6.3, FR-10.4, FR-14.1, FR-14.2: JSON payload with the interface
-    // version, the device and sensor identifiers and the sensor position; the
-    // time is left out until the clock is synchronized, the RSSI (FR-5.8)
-    // when there is no sample. The RSSI, the tendency and the forecast
-    // describe the station: they belong to the message of position 0 only,
-    // which is the only sensor today.
+    // FR-6.3, FR-14.1: the RSSI (FR-5.8), left out when there is no sample,
+    // the tendency and the forecast describe the station: they belong to the
+    // message of position 0 only, which is the only sensor today.
     constexpr unsigned index = 0;
-    char time_field[32] = "";
-    if (sample_time != 0) {
-        snprintf(time_field, sizeof(time_field), "\"time\":%" PRId64 ",", static_cast<int64_t>(sample_time));
-    }
     char rssi_field[24] = "";
     if (rssi_dbm != net_time::NO_RSSI) {
         snprintf(rssi_field, sizeof(rssi_field), ",\"rssi_dbm\":%d", rssi_dbm);
     }
-    // FR-11.3: the dew point is left out when there is none.
-    char dew_field[24] = "";
-    float dew = 0;
-    if (quality::dew_point(data.temperature_c, data.humidity_rh, dew)) {
-        snprintf(dew_field, sizeof(dew_field), ",\"dew_point_c\":%.2f", dew);
-    }
     // FR-13.1, FR-13.2: tendency and forecast, left out while there is none.
-    char trend_field[160] = "";
-    const float msl = quality::to_msl(data.pressure_hpa);
+    char station_fields[184] = "";
     forecast::Outlook outlook;
-    if (forecast::evaluate(msl, outlook)) {
-        snprintf(trend_field, sizeof(trend_field),
+    if (forecast::evaluate(quality::to_msl(data.pressure_hpa), outlook)) {
+        snprintf(station_fields, sizeof(station_fields),
                  ",\"pressure_trend_hpa\":%.2f,\"pressure_trend\":\"%s\",\"forecast_code\":\"%c\",\"forecast\":\"%s\"",
                  outlook.change_hpa, forecast::trend_name(outlook.trend), outlook.code, outlook.text);
     }
+    strlcat(station_fields, rssi_field, sizeof(station_fields));
     char sensor_id[24];
-    identity::sensor_id(0, sensor_id, sizeof(sensor_id));
-    char payload[480];
-    const int len = snprintf(payload, sizeof(payload),
-                             "{\"schema\":%d,\"device_id\":\"%s\",\"sensor_id\":\"%s\",\"index\":%u,%s"
-                             "\"temperature_c\":%.2f,\"humidity_rh\":%.2f,\"pressure_hpa\":%.2f,"
-                             "\"pressure_msl_hpa\":%.2f%s%s%s}",
-                             config::MQTT_SCHEMA, identity::device_id(), sensor_id, index, time_field,
-                             data.temperature_c, data.humidity_rh, data.pressure_hpa, msl, dew_field, trend_field,
-                             rssi_field);
+    identity::sensor_id(index, sensor_id, sizeof(sensor_id));
+    char payload[DATA_BYTES];
+    const int len = data_json(payload, sizeof(payload), data, sample_time, index, sensor_id, false, station_fields);
     if (len < 0 || static_cast<size_t>(len) >= sizeof(payload)) {
         return ESP_ERR_INVALID_SIZE;
     }
@@ -354,11 +370,28 @@ esp_err_t publish(const Bme280Data &data, time_t sample_time, int rssi_dbm)
 
     const int id = esp_mqtt_client_publish(s_client, topic, payload, len,
                                            config::MQTT_QOS, config::MQTT_RETAIN);
+    replay::on_live(id, sample_time);  // FR-16.1
     if (id < 0) {
         return ESP_FAIL;
     }
     ESP_LOGI(TAG, "Published %s", payload);
     return ESP_OK;
+}
+
+int publish_replayed(const Bme280Data &data, time_t sample_time, uint8_t sensor_index, const char *sensor_id)
+{
+    if (!s_connected) {
+        return -1;
+    }
+    char payload[DATA_BYTES];
+    const int len = data_json(payload, sizeof(payload), data, sample_time, sensor_index, sensor_id, true, "");
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(payload)) {
+        return -1;
+    }
+    char topic[56];
+    snprintf(topic, sizeof(topic), "%s/%u", s_data_topic, sensor_index);
+    // Not retained: the retained message stays the latest reading.
+    return esp_mqtt_client_publish(s_client, topic, payload, len, config::MQTT_QOS, false);
 }
 
 esp_err_t publish_info()

@@ -244,6 +244,21 @@ constexpr int         MQTT_NETWORK_TIMEOUT_MS = 30000;
 constexpr uint32_t    MQTT_OUTBOX_LIMIT   = 4096;  // bytes of unacknowledged messages kept
 
 // ---------------------------------------------------------------------------
+// Replay of missed readings (FR-16.x)
+// ---------------------------------------------------------------------------
+constexpr size_t      REPLAY_MAX_GAPS       = 8;      // one more merges the two closest
+constexpr int64_t     REPLAY_MAX_AGE_S      = 30 * 86400;  // older readings are left out
+constexpr uint32_t    REPLAY_MIN_INTERVAL_MS = 200;   // at most 5 messages per second
+// A message not confirmed by then is lost: ESP-MQTT drops it after 30 s.
+constexpr uint32_t    REPLAY_ACK_TIMEOUT_MS = 45 * 1000;
+constexpr size_t      REPLAY_BATCH          = 16;     // readings taken from the history at a time
+constexpr uint32_t    REPLAY_SAVE_PERIOD_MS = 5 * 60 * 1000;  // progress kept in NVS
+constexpr uint32_t    REPLAY_CHECK_PERIOD_MS = 1000;
+constexpr uint32_t    REPLAY_RETRY_MS       = 10 * 1000;  // history not readable
+// Longest regular cycle for the task watchdog: a send that waits for the link
+constexpr uint32_t    REPLAY_CYCLE_MS       = MQTT_NETWORK_TIMEOUT_MS;
+
+// ---------------------------------------------------------------------------
 // Measurement history in the internal flash (FR-7.x)
 // ---------------------------------------------------------------------------
 // Data partition defined in partitions.csv (project root)
@@ -331,6 +346,7 @@ constexpr uint32_t    METAR_TASK_STACK    = 8192;  // HTTPS client and TLS hands
 constexpr uint32_t    SETUP_TASK_STACK    = 6144;  // MQTT client of the broker test (FR-12.5)
 constexpr uint32_t    SETUP_DNS_STACK     = 3072;  // captive portal DNS (FR-12.3)
 constexpr uint32_t    SETUP_WEB_STACK     = 6144;  // setup page and JSON (FR-12.4)
+constexpr uint32_t    REPLAY_TASK_STACK   = 5120;  // JSON and TLS send (FR-16.x)
 constexpr UBaseType_t MEASURE_TASK_PRIO   = 5;
 constexpr UBaseType_t DISPLAY_TASK_PRIO   = 4;
 constexpr UBaseType_t PUBLISH_TASK_PRIO   = 3;
@@ -339,6 +355,7 @@ constexpr UBaseType_t CONSOLE_TASK_PRIO   = 2;
 constexpr UBaseType_t WEB_TASK_PRIO       = 2;
 constexpr UBaseType_t HEALTH_TASK_PRIO    = 2;
 constexpr UBaseType_t METAR_TASK_PRIO     = 1;
+constexpr UBaseType_t REPLAY_TASK_PRIO    = 1;
 constexpr UBaseType_t SETUP_TASK_PRIO     = 2;
 
 // Max time a task waits for a mutex before giving up on the current cycle

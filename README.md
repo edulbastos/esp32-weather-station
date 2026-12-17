@@ -129,7 +129,17 @@ With a broker URI set on the setup page or in menuconfig (for example `mqtt://19
 
 `watchdog_task` is added after a restart by the task watchdog (the task that stopped), and `wifi_drop_reasons` counts the lost connections per disconnection reason, e.g. `{"8":1,"200":2}`. To watch everything: `mosquitto_sub -h 192.168.1.10 -t 'weather-station/#' -v`. With an empty URI, or without Wi-Fi, nothing is sent; broker failures never stop the station.
 
+**Missed readings are sent later.** When the broker or Wi-Fi is unreachable, the station keeps the readings in its flash history. Once the connection is back and a current reading has gone through, it sends the missed ones, oldest first, at most 5 per second and one per publish interval (an outage of one day takes about 5 minutes), up to 30 days back:
+
+```json
+{"schema":3,"device_id":"ws-a0b76551a842","sensor_id":"bme280-3fa91c07","index":0,"time":1792161125,"replayed":true,"temperature_c":23.41,"humidity_rh":56.12,"pressure_hpa":930.10,"pressure_msl_hpa":1016.76,"dew_point_c":14.16}
+```
+
+They go to the same topic as the live readings but without the retain flag. A subscriber that shows current values has to ignore messages with `"replayed":true`, or it shows old readings as current; the web frontend does this since frontend v1.2.0. Readings taken before the clock was synchronized are not sent, because their time is unknown; they stay in the CSV. `sys` shows the gaps still waiting, for example `Replay: 1 gap(s) waiting, the first from 2026-12-17 14:32:05 to 2026-12-17 16:40:11, 85 reading(s) of it sent`.
+
 For a broker on the internet, use an encrypted connection: `mqtts://iot.elbastos.com.br:8883`. The station then talks TLS 1.2 and checks the broker's certificate against the certificate bundle of ESP-IDF (the public roots, Let's Encrypt among them) and against the host name of the URI. A broker with a self-signed certificate or one from a private CA is refused, and the station never falls back to an unencrypted connection. With `mqtt://`, the user name and password travel in clear, and a warning at start says so. The connection line in the log and `sys` show `TLS` or `unencrypted`. When the connection fails, the log gives the cause, e.g. `MQTT connection error: certificate not accepted: The certificate Common Name (CN) does not match with the expected CN (flags 0x4)`, and the setup page shows the same cause as the result of its broker test.
+
+> **Updating to v3.2.0:** update the web frontend to frontend v1.2.0 or later first (see above), then the stations.
 
 > **Updating from v2.x:** v3.0.0 changes the MQTT interface: the readings move from `weather-station/<device_id>/data` to `.../data/<index>`, and every JSON message starts with `"schema":3`. Update the consumers first (the web frontend reads both versions since frontend v1.1.0), then the stations. On every connection a v3 station clears its retained reading on the old topic, so nobody keeps reading it as current.
 
@@ -227,7 +237,7 @@ Both need the clock synchronized and 3 hours of measurements; until then the arr
 
 To see how often Wi-Fi drops, `sys` and the `health:` line count the connections lost since start per disconnection reason, for example `Wi-Fi drops 3 (reason 6: 2, reason 200: 1), last 420 s ago`.
 
-In the serial monitor, `sys` shows the uptime, why the station last started, the free memory, the source of the settings, the device and sensor identifiers and the firmware version, the calibration, the samples rejected as out of range, the altitude, the METAR check, the Wi-Fi link (signal, IP, gateway), the network watchdog (last sign of traffic and where it came from), the MQTT state, how many web requests were served and how long ago each task last completed a cycle (task watchdog). Every 10 minutes the same figures appear in the log as a `health:` line.
+In the serial monitor, `sys` shows the uptime, why the station last started, the free memory, the source of the settings, the device and sensor identifiers and the firmware version, the calibration, the samples rejected as out of range, the altitude, the METAR check, the Wi-Fi link (signal, IP, gateway), the network watchdog (last sign of traffic and where it came from), the MQTT state, the replay of missed readings, how many web requests were served and how long ago each task last completed a cycle (task watchdog). Every 10 minutes the same figures appear in the log as a `health:` line.
 
 **One device cannot reach the station while others can.** On the serial console, `arp clear`, then try to open the page from that device, then `arp`. If the device's address is listed, its packets reach the station and the answers are lost on the way back; if not, its packets never arrive (often a mesh that does not forward between its nodes or bands; try that device on the same node as the station). `ping <ip>` from the station tests the other direction, and `ping <ip> 20 1400` tests large packets:
 
@@ -266,6 +276,7 @@ All other tunable parameters live in [main/config.h](main/config.h):
 - task periods, stack sizes and priorities;
 - NTP server, time zone (default UTC-3), Wi-Fi retry interval and signal icon thresholds;
 - MQTT topic prefix, QoS, retain flag and reconnect interval;
+- replay of missed readings: maximum age, number of gaps and pace;
 - Wi-Fi power save (off by default: some routers stop delivering packets to a sleeping ESP32);
 - history partition label and console prompt;
 - web server port, chart window, maximum points and connections.
@@ -280,13 +291,14 @@ It cannot be mistaken for real data: the sensor is of type `sim` with the identi
 
 ## Architecture
 
-The firmware runs five FreeRTOS tasks, a sixth when a METAR airport is set, plus the serial console:
+The firmware runs five FreeRTOS tasks, one more with an MQTT broker and another when a METAR airport is set, plus the serial console:
 
 - **`taskMeasure`**: reads the BME280 at the measurement interval (2 s by default) and applies the calibration.
 - **`taskDisplay`**: refreshes the display every 1 s, and right away when a new measurement arrives, with a measurement dot, the date and time and a Wi-Fi signal icon in the header.
 - **`taskPublish`**: sends the latest reading to the MQTT broker at the publish interval (60 s by default), only when the broker is configured.
 - **`taskLog`**: stores the latest reading in the flash history at the log interval (60 s by default).
 - **`taskHealth`**: pings the router every minute and recovers a stuck network, and logs a health line every 10 minutes.
+- **`taskReplay`**: sends the readings the broker missed during an outage from the flash history, only when the broker is configured.
 - **`taskMetar`**: once an hour, compares the sea-level pressure with the METAR of the configured airport.
 
 All tasks except `taskMetar` report to a task watchdog at every cycle; one that stays silent restarts the station.
@@ -307,6 +319,8 @@ main/
 ├── font5x7.h     # 5x7 font (ASCII + degree sign)
 ├── net_time.*    # Wi-Fi station + NTP time of day
 ├── telemetry.*   # MQTT client, JSON payload
+├── replay.*      # sends readings the broker missed from the history
+├── gap_tracker.h # which readings the broker missed
 ├── history.*     # measurement history in flash + `log` console command
 ├── web_server.*  # HTTP server: page, JSON and CSV
 ├── health.*      # health log, `sys` command, network and task watchdogs

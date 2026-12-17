@@ -51,6 +51,13 @@ esp_err_t append(const Bme280Data &data, time_t sample_time, uint8_t sensor_inde
 // available.
 esp_err_t visit(uint32_t last_n, const Visitor &fn);
 
+// Like visit(), for the measurement with the sequence number `seq` and the
+// newer ones (from the oldest one, if `seq` is no longer stored).
+esp_err_t visit_from(uint32_t seq, const Visitor &fn);
+
+// The sequence number after `seq` (24 bits).
+uint32_t next_seq(uint32_t seq);
+
 // Writes one record as a CSV line (with the line break) into `buf`, in the
 // columns of CSV_HEADER. Returns the length, like snprintf.
 int format_csv(const Entry &entry, char *buf, size_t len);

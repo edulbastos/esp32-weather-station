@@ -26,8 +26,14 @@ esp_err_t start();
 // forecast (FR-13.1, FR-13.2) when there are. `rssi_dbm` is the lowest Wi-Fi RSSI
 // since the previous message (FR-5.8), or net_time::NO_RSSI (field left
 // out). Returns ESP_ERR_INVALID_STATE while not
-// connected to the broker.
+// connected to the broker. Reports every attempt to replay::on_live()
+// (FR-16.1).
 esp_err_t publish(const Bme280Data &data, time_t sample_time, int rssi_dbm);
+
+// FR-16.3: publishes one reading from the history as a data message with
+// "replayed":true, not retained and without the station fields. Returns the
+// message ID, whose confirmation goes to replay::on_confirmed(), or -1.
+int publish_replayed(const Bme280Data &data, time_t sample_time, uint8_t sensor_index, const char *sensor_id);
 
 // FR-10.4: publishes the info message (retained). Sent on every connection;
 // call it again after a sensor change. Returns ESP_ERR_INVALID_STATE while

@@ -14,6 +14,7 @@
 #include "freertos/semphr.h"
 #include "identity.h"
 #include "quality.h"
+#include "replay.h"
 
 static const char *TAG = "history";
 
@@ -463,6 +464,7 @@ int cmd_log(int argc, char **argv)
         cmd_dump(argc >= 3 ? strtoul(argv[2], nullptr, 10) : 0);
     } else if (argc >= 2 && strcmp(argv[1], "clear") == 0) {
         cmd_clear();
+        replay::discard();  // FR-16.2
     } else {
         printf("Usage: log info | log dump [N] | log clear\n");
         return 1;
@@ -638,6 +640,27 @@ esp_err_t visit(uint32_t last_n, const Visitor &fn)
         }
     }
     return ESP_OK;
+}
+
+uint32_t next_seq(uint32_t seq) { return (seq + 1) & SEQ_MASK; }
+
+esp_err_t visit_from(uint32_t seq, const Visitor &fn)
+{
+    if (s_part == nullptr || s_lock == nullptr) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint32_t last_n;
+    {
+        Lock lock(portMAX_DELAY);
+        const int32_t newer = seq_diff(s_next_seq, seq);
+        if (newer <= 0) {
+            return ESP_OK;  // not written yet
+        }
+        // A measurement appended before visit() starts would push `seq` out of
+        // the newest `newer` ones: ask for a few more and skip those before it.
+        last_n = static_cast<uint32_t>(newer) + 4;
+    }
+    return visit(last_n, [&](const Entry &e) { return seq_diff(e.seq, seq) < 0 || fn(e); });
 }
 
 int format_csv(const Entry &e, char *buf, size_t len)
