@@ -348,6 +348,32 @@ This section lets a board run without any sensor connected, for tests: a simulat
     *   **Seed:** the random parts start from the MAC address, so two simulated boards do not show the same weather.
 *   **FR-15.3** [v3.1.0]: The simulated sensor MUST be the only difference: a firmware built with the option on is otherwise the release firmware, with the same version (FR-10.4 `firmware`), so a test on a bare board tests the code that runs on a station. The option is stored only in the local `sdkconfig` and is never set in `sdkconfig.defaults`.
 
+### 3.16 Replay of Missed Readings
+While the station has no connection to the broker, it skips its data messages (FR-6.5), so the consumers keep a permanent gap, although the flash history holds the readings (FR-7.2). This section closes the gap: once the connection is back, the station sends the missed readings from its history.
+
+*   **FR-16.1** [PROPOSED]: The station MUST detect the periods in which its readings did not reach the broker, and remember them until they are replayed. Changes FR-6.5.
+    *   **Confirmed, not sent:** a reading counts as delivered when the broker confirms it (QoS 1 PUBACK). A dead connection is only noticed after about 90 s (FR-6.5), and a message sent in that time expires unconfirmed (FR-14.4).
+    *   **Gap:** runs from the last confirmed reading before a data message was skipped or expired to the first one confirmed afterwards, both excluded. Up to 8 gaps are kept; when one more is needed, the two closest to each other are merged.
+    *   **Restarts:** open gaps are stored in NVS, written only when a gap opens, closes or has been replayed, and at intervals during a long replay, so the flash does not wear. The time of the last confirmed reading is also kept in RTC memory, so a restart without power loss (setup mode of FR-12.2, NFR-2.3, NFR-2.6) is covered as well.
+    *   **Limit:** after a power loss with no gap stored yet, the station does not know the last confirmed reading; the readings of the moments before the power loss are then not replayed.
+*   **FR-16.2** [PROPOSED]: After a reconnection, the station MUST replay the readings of each gap from the flash history, oldest first.
+    *   **Which readings:** the measurements stored in the gap under the station's own device identifier, thinned to at most one per publish interval (FR-6.2). With a log interval (FR-7.2) longer than the publish interval, the replay is as coarse as the history.
+    *   **Left out:** measurements stored without a time (clock not synchronized, FR-7.3), since a consumer could not place them, and those older than 30 days (limit in `main/config.h`). They stay in the CSV (FR-7.4, FR-8.5), which the frontend can import (frontend FR-5.4).
+    *   **`log clear`** (FR-7.5) also discards the gaps.
+*   **FR-16.3** [PROPOSED]: A replayed reading MUST be a data message of interface version 3 that a consumer can tell from a live one. Changes FR-14.1.
+    *   **Topic and QoS:** `weather-station/<device_id>/data/<index>` with QoS 1, but **without** the retain flag, so the retained message stays the latest reading.
+    *   **Payload:** `schema`, `device_id`, `sensor_id` and `index` as stored with the measurement, `time` of the measurement, `"replayed":true`, the three measured values, `pressure_msl_hpa` (with the altitude set now, FR-11.2) and `dew_point_c` (FR-11.3). `rssi_dbm`, the tendency and the forecast are left out: the history does not hold them. Example: `{"schema":3,"device_id":"ws-a0b76551a842","sensor_id":"bme280-3fa91c07","index":0,"time":1792161125,"replayed":true,"temperature_c":23.41,"humidity_rh":56.12,"pressure_hpa":930.10,"pressure_msl_hpa":1016.76,"dew_point_c":14.16}`.
+    *   **Version:** `schema` stays 3, since `replayed` is a new field (FR-14.2). A live message does not carry it.
+*   **FR-16.4** [PROPOSED]: The replay MUST NOT disturb the normal operation.
+    *   **Live first:** it starts only after a live reading has been confirmed on the new connection, and live, info, status, METAR and health messages go out on time while it runs.
+    *   **Pace:** one replayed message at a time, the next only after the broker confirmed the one before, and at most 5 per second (`main/config.h`). One day at 60 s (1,440 readings) takes about 5 minutes, 30 days about 2.5 hours.
+    *   **Interrupted:** when the connection drops or the station restarts, the replay resumes near where it stopped. Some readings may be sent twice, which is harmless: consumers store a reading by device, sensor and time (frontend FR-3.4).
+    *   **Memory:** the history is read in pieces, never a whole gap at once, and the outbox limit of 4 KB (FR-14.4) stays.
+    *   **Failures:** never critical (FR-6.5, FR-7.6); without a usable history the station works as before.
+*   **FR-16.5** [PROPOSED]: The replay MUST be visible for diagnosis: the log names each gap when it closes (start, end) and when its replay ends (readings sent), and `sys` (NFR-2.4) shows the gaps waiting and the progress.
+*   **FR-16.6** [PROPOSED]: Every consumer that shows live values MUST handle `replayed` before a station sends it, or it shows old readings as current. For the frontend at `weather.elbastos.com.br` this is its release with frontend FR-3.12, which is installed first.
+    *   **Not covered:** readings the broker confirmed but a consumer did not receive, e.g. while the frontend is stopped for longer than the broker queues messages for it (frontend FR-3.2). The station cannot see that.
+
 ## 4. Non-Functional Requirements
 
 ### 4.1 Performance

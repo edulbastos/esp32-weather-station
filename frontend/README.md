@@ -13,9 +13,10 @@ Specification: [`../weather-frontend.md`](../weather-frontend.md). Releases are 
 | `weather_frontend/ingest.py` | MQTT ingestion (`info`, `status`, `data`, `metar`, `health`; station MQTT interface versions 2 and 3) |
 | `weather_frontend/auth.py` | Users, sessions, login rate limit |
 | `weather_frontend/events.py` | Broadcaster from the ingestion to the live event streams |
+| `weather_frontend/alerts.py` | Alerts as push notifications (ntfy) |
 | `weather_frontend/web.py` | Pages, API, Server-Sent Events, security headers |
 | `weather_frontend/maintenance.py` | Session clean-up, retention, daily backup |
-| `weather_frontend/cli.py` | `weather-frontend` command (`serve`, `user`, `import`, `backup`) |
+| `weather_frontend/cli.py` | `weather-frontend` command (`serve`, `user`, `import`, `backup`, `alert`) |
 | `weather_frontend/pages/`, `static/` | HTML pages, style sheet, scripts (no external resources) |
 | `tests/` | `pytest` tests |
 | `config.example.toml` | Example configuration with every setting and its default |
@@ -181,6 +182,38 @@ The charts start empty and fill as readings arrive. To show the history from bef
 sudo -u weather-frontend /opt/weather-frontend/venv/bin/weather-frontend --config /etc/weather-frontend/config.toml import /path/to/history-ws-xxxxxxxxxxxx.csv
 ```
 
+### Step 10 (optional): Alerts on your phone
+
+The service can send a push notification when a station has not been online for 10 minutes, when the broker is not reachable, or when a value stays beyond a limit, and another one when it is over. It uses [ntfy](https://ntfy.sh), a free notification service with an app for Android and iPhone.
+
+1. Make a topic name that nobody can guess: `openssl rand -hex 16`. On `ntfy.sh` the name is the only protection: whoever knows it can read your alerts and send false ones. Treat it like a password.
+2. Install the ntfy app on the phone and subscribe to that topic (server `ntfy.sh`). Every phone subscribed to it gets the alerts.
+3. Add this at the end of `/etc/weather-frontend/config.toml`:
+
+    ```toml
+    [alerts]
+    url = "https://ntfy.sh/<your topic>"
+
+    # optional, one block per value: temperature_c, humidity_rh, pressure_msl_hpa or dew_point_c
+    [[alerts.limits]]
+    station = "ws-xxxxxxxxxxxx"
+    value = "temperature_c"
+    min = 5.0
+    max = 35.0
+    ```
+
+4. Send a test notification, then restart the service:
+
+```sh
+sudo -u weather-frontend /opt/weather-frontend/venv/bin/weather-frontend --config /etc/weather-frontend/config.toml alert test
+systemctl restart weather-frontend
+journalctl -u weather-frontend -n 20 --no-pager | grep Alerts
+```
+
+Check: the phone shows `Test: alerts of the weather frontend work`, and the log `Alerts on: 1 limit(s), 0 station(s) ignored`.
+
+A station that is already offline is reported 10 minutes after the restart. To leave one out, e.g. a board no longer in use, add `ignore = ["ws-xxxxxxxxxxxx"]` under `[alerts]`, before the first `[[alerts.limits]]`. The other settings are in `config.example.toml`. The alerts come from this server, so they cannot report that the server itself is down.
+
 ### Updating to a new release
 
 ```sh
@@ -205,6 +238,10 @@ The database is kept and migrated at start when a release changes it. Compare `f
 | Login: `Invalid user name or password` | No web user yet, or the MQTT account was used: create one in step 7; `user list` shows the existing ones. |
 | Login: `Too many attempts, try again later` | 5 failures within 15 minutes; wait, or `systemctl restart weather-frontend` (the counter is kept in memory). |
 | The page loads but values only change on reload | The `location = /api/events` block of step 8 is missing or buffered. |
+| The service does not start, log: `Configuration: alerts...` | The message names the wrong setting in `[alerts]`; fix it and `systemctl restart weather-frontend`. |
+| `alert test`: `not sent, the server answered 403` | The topic has access control: set `token`, or use another topic name. |
+| `alert test`: `not sent, not reached: ...` | The server has no outgoing HTTPS connection to the ntfy server, or does not accept its certificate (`apt install ca-certificates`). |
+| `alert test` says sent, but the phone shows nothing | The app is subscribed to another topic or server than `url`, or the phone blocks its notifications. |
 | A station is missing on the overview | It has not published since the service started and has no retained message on the broker; check with the `mosquitto_sub` of step 4. |
 
 ## Commands
@@ -219,6 +256,7 @@ The database is kept and migrated at start when a release changes it. Compare `f
 | `user del <name>` | Deletes a user and ends the user's sessions |
 | `user list` | Users with creation time, last login and open sessions |
 | `import <file>` | Imports a `history.csv` downloaded from a station; rows already stored are skipped |
+| `alert test` | Sends a test notification to the topic of `[alerts]` |
 | `backup` | Writes a backup now (the service writes one every day at 03:30 and keeps 7) |
 
 `/healthz` answers `ok` while the database is readable and the broker connected, `503` with the reason otherwise; it needs no login.

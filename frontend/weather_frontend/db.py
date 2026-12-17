@@ -9,7 +9,7 @@ from typing import Iterator
 
 from . import derive
 
-SCHEMA_VERSION = 2  # 2: table health (FR-3.11, v1.1.0)
+SCHEMA_VERSION = 3  # 2: table health (FR-3.11, v1.1.0); 3: alerts, alert_messages (FR-6.4, v1.2.0)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -97,6 +97,17 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user);
+CREATE TABLE IF NOT EXISTS alerts (
+    key      TEXT PRIMARY KEY,
+    since    INTEGER NOT NULL,
+    reported INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alert_messages (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    created INTEGER NOT NULL,
+    text    TEXT NOT NULL,
+    click   TEXT NOT NULL
+);
 """
 
 # Fields of a data message kept with every reading (FR-3.4).
@@ -133,8 +144,8 @@ def migrate(conn: sqlite3.Connection) -> None:
     version = int(row["value"]) if row else 0
     if version > SCHEMA_VERSION:
         raise RuntimeError(f"database schema {version} is newer than this frontend ({SCHEMA_VERSION})")
-    # Version 2 only adds the table health, created by SCHEMA above.
-    # Future migrations: `if version < 3: ...`, each in its own transaction.
+    # Versions 2 and 3 only add tables (health; alerts and alert_messages), created by SCHEMA above.
+    # Future migrations: `if version < 4: ...`, each in its own transaction.
     if version < SCHEMA_VERSION:
         conn.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)

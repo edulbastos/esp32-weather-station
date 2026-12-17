@@ -1,3 +1,3 @@
 """Weather Station Frontend: read-only web view of the stations' MQTT messages (weather-frontend.md)."""
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"

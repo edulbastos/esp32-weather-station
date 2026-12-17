@@ -10,7 +10,7 @@ import logging
 import sys
 import time
 
-from . import __version__, auth, db, derive, maintenance
+from . import __version__, alerts, auth, db, derive, maintenance
 from .config import Config, load
 from .ingest import DEVICE_ID_RE, MIN_TIME
 
@@ -146,6 +146,20 @@ def cmd_backup(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_alert(cfg: Config, args) -> int:
+    """FR-6.6: a test notification, sent at once."""
+    if not cfg.alerts.enabled:
+        print("Error: no [alerts] section in the configuration file", file=sys.stderr)
+        return 1
+    try:
+        alerts.send(cfg.alerts, "Test: alerts of the weather frontend work", cfg.public_origin + "/")
+    except alerts.DeliveryError as e:
+        print(f"Error: not sent, {e}", file=sys.stderr)
+        return 1
+    print("Test notification sent; it should appear on every phone subscribed to the topic")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="weather-frontend", description="Weather Station Frontend")
     parser.add_argument("--config", help="configuration file (default: $WEATHER_FRONTEND_CONFIG or "
@@ -162,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     imp = sub.add_parser("import", help="import a history.csv downloaded from a station")
     imp.add_argument("file")
     sub.add_parser("backup", help="write a backup of the database now")
+    alert = sub.add_parser("alert", help="alerts as push notifications")
+    alert.add_subparsers(dest="action", required=True).add_parser("test", help="send a test notification now")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -170,5 +186,5 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as e:
         print(f"Configuration: {e}", file=sys.stderr)
         return 2
-    return {"serve": cmd_serve, "user": cmd_user, "import": cmd_import, "backup": cmd_backup}[args.command](
-        cfg, args)
+    return {"serve": cmd_serve, "user": cmd_user, "import": cmd_import, "backup": cmd_backup,
+            "alert": cmd_alert}[args.command](cfg, args)

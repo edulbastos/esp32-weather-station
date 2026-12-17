@@ -538,6 +538,8 @@
     } else if (type === "health") {
       station.health = ev.health;  // FR-4.9
       renderSystem();
+    } else if (type === "history") {
+      loadCharts();  // FR-3.12: missed readings arrived later
     } else {
       clearTimeout(stationTimer);
       stationTimer = setTimeout(loadStation, 1000);  // info or METAR: reload the station

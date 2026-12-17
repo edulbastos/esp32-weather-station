@@ -16,6 +16,7 @@ import time
 import aiomqtt
 
 from . import db, derive
+from .alerts import AlertEngine
 from .config import Config
 from .events import Broadcaster
 
@@ -132,6 +133,9 @@ class Ingestor:
         t = obj.get("time")
         time_from_receipt = not (isinstance(t, (int, float)) and not isinstance(t, bool) and t >= MIN_TIME)
         reading_time = now if time_from_receipt else int(t)
+        replayed = obj.get("replayed") is True  # FR-3.12: sent later from the history of the station
+        if replayed and time_from_receipt:
+            raise Malformed("replayed reading without a valid time")
 
         db.touch_station(self.conn, device_id, now)
         db.touch_sensor(self.conn, device_id, sensor_id, now)
@@ -141,6 +145,14 @@ class Ingestor:
         if not (time_from_receipt and retained):
             stored = db.insert_reading(self.conn, device_id, sensor_id, reading_time, values, now,
                                        time_from_receipt)
+
+        if replayed:
+            # FR-3.12: never the current reading. A sensor that was replaced during
+            # the outage may be new here: the message names its position.
+            if index is not None:
+                self.conn.execute("UPDATE sensors SET idx = ? WHERE device_id = ? AND sensor_id = ? AND idx IS NULL",
+                                  (index, device_id, sensor_id))
+            return [{"type": "replayed", "device_id": device_id}] if stored else []
 
         # FR-3.5: the latest reading keeps the payload as received (tendency, forecast).
         latest = dict(obj)
@@ -283,10 +295,31 @@ def _payload_bytes(payload) -> bytes:
     return str(payload).encode("utf-8")
 
 
-async def run(cfg: Config, conn: sqlite3.Connection, broadcaster: Broadcaster) -> None:
+class ReplayNotice:
+    """FR-3.12: tells the open pages to reload their charts while a station replays
+    readings, once per `delay_s` and, with the last one, after the end."""
+
+    def __init__(self, broadcaster: Broadcaster, delay_s: float) -> None:
+        self.broadcaster = broadcaster
+        self.delay_s = delay_s
+        self._waiting: set[str] = set()
+
+    def reading(self, device_id: str) -> None:
+        if device_id not in self._waiting:
+            self._waiting.add(device_id)
+            asyncio.get_running_loop().call_later(self.delay_s, self._tell, device_id)
+
+    def _tell(self, device_id: str) -> None:
+        self._waiting.discard(device_id)
+        self.broadcaster.publish({"type": "history", "device_id": device_id})
+
+
+async def run(cfg: Config, conn: sqlite3.Connection, broadcaster: Broadcaster,
+              alerts: AlertEngine | None = None) -> None:
     """Keeps the connection to the broker (NFR-2.1) and feeds the ingestor."""
     m = cfg.mqtt
     ingestor = Ingestor(conn, m.topic_prefix, cfg.log_throttle_s)
+    notice = ReplayNotice(broadcaster, cfg.replay_notice_s)
     delay = m.reconnect_min_s
     while True:
         try:
@@ -312,7 +345,17 @@ async def run(cfg: Config, conn: sqlite3.Connection, broadcaster: Broadcaster) -
                         log.exception("Message on %s could not be stored", message.topic.value)
                         continue
                     for event in events:
+                        if event["type"] == "replayed":
+                            notice.reading(event["device_id"])
+                            continue
                         broadcaster.publish(event)
+                        # A retained message without a time may be of any age (FR-6.3).
+                        if alerts is not None and event["type"] == "reading" and not (
+                                message.retain and event["reading"]["time_from_receipt"]):
+                            try:
+                                alerts.on_reading(event["device_id"], event["sensor_id"], event["reading"], now)
+                            except Exception:
+                                log.exception("Limits of %s could not be checked", event["device_id"])
         except aiomqtt.MqttError as e:
             log.warning("Broker %s:%d: %s; retrying in %.0f s", m.host, m.port, e, delay)
         finally:

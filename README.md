@@ -165,7 +165,7 @@ The page has no password and is read-only; anyone on the local network can see i
 
 ## Web frontend on the internet
 
-The folder [`frontend/`](frontend/) holds a separate web application that shows every station from anywhere, behind a login: it reads the MQTT messages above from the broker, keeps every reading in its own database, and shows one card per station and one card per sensor, and for each station the values and charts of the station's own page, updated live. It runs on the server of the broker, behind nginx, and never sends anything to a station. It has its own specification, [`weather-frontend.md`](weather-frontend.md), and its own versions (tags `frontend-vX.Y.Z`); installation and local test in [`frontend/README.md`](frontend/README.md).
+The folder [`frontend/`](frontend/) holds a separate web application that shows every station from anywhere, behind a login: it reads the MQTT messages above from the broker, keeps every reading in its own database, and shows one card per station and one card per sensor, and for each station the values and charts of the station's own page, updated live. It can also send push notifications to a phone when a station goes offline or a value crosses a limit. It runs on the server of the broker, behind nginx, and never sends anything to a station. It has its own specification, [`weather-frontend.md`](weather-frontend.md), and its own versions (tags `frontend-vX.Y.Z`); installation and local test in [`frontend/README.md`](frontend/README.md).
 
 ## Measurement quality
 

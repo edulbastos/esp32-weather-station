@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, auth, db, ingest, maintenance
+from . import __version__, alerts, auth, db, ingest, maintenance
 from .config import Config
 from .events import Broadcaster
 
@@ -100,7 +100,14 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
         tasks = []
         if background:
             ingest_conn = db.connect(cfg.db_path)
-            tasks.append(asyncio.create_task(ingest.run(cfg, ingest_conn, broadcaster), name="ingest"))
+            engine = None
+            if cfg.alerts.enabled:  # section 3.6
+                alert_conn = db.open_conn(cfg.db_path)
+                engine = alerts.AlertEngine(alert_conn, cfg, int(time.time()))
+                tasks.append(asyncio.create_task(alerts.run(cfg, alert_conn, engine, broadcaster), name="alerts"))
+                log.info("Alerts on: %d limit(s), %d station(s) ignored", len(cfg.alerts.limits),
+                         len(cfg.alerts.ignore))
+            tasks.append(asyncio.create_task(ingest.run(cfg, ingest_conn, broadcaster, engine), name="ingest"))
             tasks.append(asyncio.create_task(maintenance.run(cfg, limiter), name="maintenance"))
             log.info("weather-frontend %s on %s:%d, public origin %s", __version__, cfg.listen_host,
                      cfg.listen_port, cfg.public_origin)

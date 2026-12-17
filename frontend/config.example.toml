@@ -25,3 +25,22 @@ username = "weather-frontend"                       # account of its own in /etc
 password = "CHANGE-ME"
 client_id = "weather-frontend"                      # another one for a local test (section 6.6)
 topic_prefix = "weather-station"
+
+# Alerts as push notifications on a phone (section 3.6). Off while this section is missing.
+# url: topic of an ntfy server. On ntfy.sh the topic name is the only protection, so treat it like a
+# password: make a random one with `openssl rand -hex 16` and subscribe to it in the ntfy app.
+# Check with: weather-frontend alert test
+#[alerts]
+#url = "https://ntfy.sh/CHANGE-ME"
+#token = ""                                         # access token, for a topic with access control
+#offline_after_min = 10                             # a station not online for this long
+#limit_after_min = 5                                # a value beyond a limit for this long
+#ignore = []                                        # stations without alerts, e.g. ["ws-a0b76551a842"]
+#
+#[[alerts.limits]]                                  # one block per value; none by default
+#station = "ws-a0b76551a842"
+#value = "temperature_c"                            # or humidity_rh, pressure_msl_hpa, dew_point_c
+#position = 0                                       # sensor position
+#min = 5.0                                          # min, max or both
+#max = 35.0
+#hysteresis = 0.5                                   # the alert ends this far inside the limit
