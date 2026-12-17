@@ -4,8 +4,10 @@
 (() => {
   const { $, el } = WS;
   const deviceId = decodeURIComponent(location.pathname.split("/").pop());
-  const RANGES = { 1: "hour", 24: "24 hours", 168: "7 days" };
+  const RANGES = { 1: "hour", 24: "24 hours", 168: "7 days", 720: "30 days", 8760: "year" };
   const PERIODS = [1, 24, 168];
+  const LONG = { 720: "30d", 8760: "1y" };  // FR-5.5: loaded only when chosen
+  const LONG_REFRESH_MS = 10 * 60 * 1000;   // FR-5.7
   // The three charts of a sensor: channel, payload field, series class, finest axis step (10^-digits), unit.
   const CHARTS = [
     { channel: "temperature", label: "Temperature (°C)", series: "s0", digits: 1, unit: "°C" },
@@ -19,6 +21,7 @@
   const scales = {};          // svg id -> scale of the drawn chart
   let cursorT = null;         // FR-8.7 of the station: shared cursor
   let chartsTimer = null, stationTimer = null, chartsGen = 0;
+  let longTimer = null, longGen = 0;
 
   let hours = 24;
   try {
@@ -64,16 +67,43 @@
     }
   }
 
+  // FR-5.7: the chosen long period, again every 10 minutes while it is shown.
+  async function loadLong() {
+    clearTimeout(longTimer);
+    const gen = ++longGen, h = hours;
+    if (!LONG[h]) return;
+    const age = data[h] ? Date.now() - data[h].loadedAt : Infinity;
+    if (age < LONG_REFRESH_MS) {
+      longTimer = setTimeout(loadLong, LONG_REFRESH_MS - age);
+      return;
+    }
+    try {
+      const d = await WS.api("/api/stations/" + encodeURIComponent(deviceId) + "/charts/" + LONG[h]);
+      setChartData(d.period);
+      if (gen !== longGen) return;  // another period was chosen meanwhile
+      drawCharts();
+      longTimer = setTimeout(loadLong, LONG_REFRESH_MS);
+    } catch (e) {
+      if (gen !== longGen) return;
+      $("history-info").textContent = "charts could not be loaded, retrying…";
+      longTimer = setTimeout(loadLong, 10000);
+    }
+  }
+
   function reloadAll() {
     loadStation();
     loadCharts();
+    loadLong();
   }
 
   // FR-5.2, FR-5.3: buckets of the backend; the pressure is already at sea level.
   function setChartData(p) {
     const sensors = {};
     for (const s of p.sensors) {
-      const pts = s.records.map((x) => ({ t: x[0], v: [x[1], x[2], x[3]], n: 0 }));
+      const pts = s.records.map((x) => ({
+        t: x[0], v: [x[1], x[2], x[3]], n: 0,
+        range: x.length > 4 ? [[x[4], x[5]], [x[6], x[7]], [x[8], x[9]]] : null,  // FR-5.6
+      }));
       sensors[s.key] = { points: pts, lastAdded: pts.length ? pts[pts.length - 1].t : 0 };
     }
     data[p.hours] = {
@@ -82,7 +112,8 @@
       publish: p.publish_period_s,
       gap: 3 * Math.max(p.bucket_s, p.publish_period_s),  // longer pauses break the line
       info: !p.available ? "no stored readings in this period"
-        : "each point is the average of " + WS.fmtDuration(p.bucket_s) + "; readings every " +
+        : "each point is the average of " + WS.fmtDuration(p.bucket_s) +
+          (LONG[p.hours] ? ", the band its lowest and highest reading" : "") + "; readings every " +
           WS.fmtDuration(p.publish_period_s),
       sensors,
     };
@@ -91,10 +122,11 @@
   // A new reading goes into every period, averaged into the last point while
   // that point is younger than one bucket (as on the station page).
   function addPoint(key, t, v) {
-    const sel = data[hours] && data[hours].sensors[key];
+    const shown = data[LONG[hours] ? 24 : hours];  // the long periods take no single readings (FR-5.7)
+    const sel = shown && shown.sensors[key];
     if (sel && sel.lastAdded > 0 && t > sel.lastAdded) {
-      const maxStep = 2 * data[hours].publish + 10;
-      if (t - sel.lastAdded > maxStep && Date.now() - data[hours].loadedAt > 60000) {
+      const maxStep = 2 * shown.publish + 10;
+      if (t - sel.lastAdded > maxStep && Date.now() - shown.loadedAt > 60000) {
         loadCharts();  // readings were missed: reload instead of leaving a gap
         return;
       }
@@ -232,7 +264,7 @@
         const ranges = el("div", "ranges");
         ranges.setAttribute("role", "group");
         ranges.setAttribute("aria-label", "Chart period");
-        for (const [h, text] of [[1, "1 h"], [24, "24 h"], [168, "7 d"]]) {
+        for (const [h, text] of [[1, "1 h"], [24, "24 h"], [168, "7 d"], [720, "30 d"], [8760, "1 y"]]) {
           const b = el("button", null, text);
           b.type = "button";
           b.dataset.hours = h;
@@ -407,7 +439,7 @@
       CHARTS.forEach((c, i) => {
         const svg = $("chart-" + g.key + "-" + c.channel);
         if (!svg) return;
-        const pts = s.points.filter((p) => WS.num(p.v[i])).map((p) => [p.t, p.v[i]]);
+        const pts = s.points.filter((p) => WS.num(p.v[i])).map((p) => (p.range ? [p.t, p.v[i], ...p.range[i]] : [p.t, p.v[i]]));
         scales[svg.id] = WS.drawChart(svg, pts, c.series, c.digits, chart.gap);
       });
     }
@@ -436,7 +468,9 @@
 
   function fmtCursorTime(t) {
     const date = new Date(t * 1000);
-    if (hours === 168) {
+    if (hours === 8760) return date.toLocaleDateString([], { day: "2-digit", month: "2-digit", year: "numeric" });
+    if (hours >= 168) {
+      date.setTime(Math.round(t / 60) * 60000);  // the mean time of the readings, 08:59:52, is 09:00
       return date.toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
     }
     return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: hours === 1 ? "2-digit" : undefined,
@@ -465,12 +499,17 @@
         }
         const xx = sc.x(p.t), yy = sc.y(p.v[i]);
         const left = xx > (sc.L + sc.W - sc.R) / 2;
-        const label = `${p.v[i].toFixed(2)} ${c.unit} · ${fmtCursorTime(p.t)}`;
+        const extremes = p.range ? ` (${p.range[i][0].toFixed(2)} to ${p.range[i][1].toFixed(2)})` : "";
+        const label = `${p.v[i].toFixed(2)} ${c.unit}${extremes} · ${fmtCursorTime(p.t)}`;
         grp.innerHTML =
           `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${sc.T}" y2="${sc.H - sc.B}"/>` +
           `<circle class="${c.series}" cx="${xx.toFixed(1)}" cy="${yy.toFixed(1)}" r="4"/>` +
-          `<text x="${(left ? xx - 6 : xx + 6).toFixed(1)}" y="${sc.T + 10}" ` +
-          `text-anchor="${left ? "end" : "start"}">${label}</text>`;
+          `<text y="${sc.T + 10}">${label}</text>`;
+        // Beside the line, but never past the edges: with the extremes the
+        // label is wider than half a chart on a phone.
+        const text = grp.querySelector("text"), w = text.getComputedTextLength();
+        const x = Math.max(sc.L, left ? xx - 6 - w : xx + 6);
+        text.setAttribute("x", Math.max(2, Math.min(x, sc.W - 2 - w)).toFixed(1));
       });
     }
   }
@@ -505,6 +544,7 @@
       b.setAttribute("aria-pressed", String(Number(b.dataset.hours) === h));
     });
     if (data[h]) drawCharts(); else showLoading();
+    loadLong();
   }
 
   let resizeTimer;

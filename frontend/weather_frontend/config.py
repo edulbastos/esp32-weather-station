@@ -12,6 +12,7 @@ import re
 import tomllib
 from dataclasses import dataclass, field, fields
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 DEFAULT_PATH = "/etc/weather-frontend/config.toml"
 ENV_PATH = "WEATHER_FRONTEND_CONFIG"
@@ -80,6 +81,8 @@ class Config:
     password_min_length: int = 10  # FR-2.3
     sse_keepalive_s: int = 25  # section 6.2
     log_throttle_s: int = 60  # FR-3.7
+    time_zone: str = "America/Sao_Paulo"  # FR-5.5: days of the 30-day and 1-year charts
+    long_chart_cache_s: int = 600  # FR-5.7
     replay_notice_s: int = 30  # FR-3.12: chart reloads of open pages during a replay
     mqtt: MqttConfig = field(default_factory=MqttConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
@@ -184,6 +187,10 @@ def load(path: str | None = None) -> Config:
             raise
         return cfg
     _apply(cfg, values, "")
+    try:
+        ZoneInfo(cfg.time_zone)
+    except (OSError, ValueError, KeyError):  # ZoneInfoNotFoundError is a KeyError
+        raise ValueError(f"time_zone: {cfg.time_zone!r} is not a known IANA time zone") from None
     if "alerts" in values:
         _check_alerts(cfg.alerts)
     cfg.public_origin = cfg.public_origin.rstrip("/")

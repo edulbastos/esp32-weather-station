@@ -10,6 +10,7 @@ Specification: [`../weather-frontend.md`](../weather-frontend.md). Releases are 
 |------|---------|
 | `weather_frontend/config.py` | Configuration file and defaults |
 | `weather_frontend/db.py` | SQLite schema, migrations, queries (stations, sensor cards, chart buckets, CSV) |
+| `weather_frontend/longcharts.py` | The 30-day and 1-year charts: computed on request, kept for 10 minutes |
 | `weather_frontend/ingest.py` | MQTT ingestion (`info`, `status`, `data`, `metar`, `health`; station MQTT interface versions 2 and 3) |
 | `weather_frontend/auth.py` | Users, sessions, login rate limit |
 | `weather_frontend/events.py` | Broadcaster from the ingestion to the live event streams |
@@ -176,7 +177,7 @@ Check: `curl` prints `200`.
 
 Open `https://weather.elbastos.com.br/` and log in with the web user of step 7. The overview shows one card per station that has published, with a green dot while it is online; click a station for its values and charts. New readings appear by themselves, at the publish interval of the station.
 
-The charts start empty and fill as readings arrive. To show the history from before the frontend, download `/history.csv` from each station's own page (on the local network) and import it:
+The charts start empty and fill as readings arrive, so the 1-year chart covers only the time since the first stored reading. A point of the 30-day chart is 6 hours and one of the 1-year chart a day, in the time zone `time_zone` of `config.toml` (default `America/Sao_Paulo`); the band around the line goes from the lowest to the highest reading of the point. To show the history from before the frontend, download `/history.csv` from each station's own page (on the local network) and import it:
 
 ```sh
 sudo -u weather-frontend /opt/weather-frontend/venv/bin/weather-frontend --config /etc/weather-frontend/config.toml import /path/to/history-ws-xxxxxxxxxxxx.csv
@@ -239,6 +240,7 @@ The database is kept and migrated at start when a release changes it. Compare `f
 | Login: `Too many attempts, try again later` | 5 failures within 15 minutes; wait, or `systemctl restart weather-frontend` (the counter is kept in memory). |
 | The page loads but values only change on reload | The `location = /api/events` block of step 8 is missing or buffered. |
 | The service does not start, log: `Configuration: alerts...` | The message names the wrong setting in `[alerts]`; fix it and `systemctl restart weather-frontend`. |
+| The service does not start, log: `Configuration: time_zone: ... is not a known IANA time zone` | A typing error in `time_zone`, or the server has no time zone data: `apt install tzdata`. |
 | `alert test`: `not sent, the server answered 403` | The topic has access control: set `token`, or use another topic name. |
 | `alert test`: `not sent, not reached: ...` | The server has no outgoing HTTPS connection to the ntfy server, or does not accept its certificate (`apt install ca-certificates`). |
 | `alert test` says sent, but the phone shows nothing | The app is subscribed to another topic or server than `url`, or the phone blocks its notifications. |

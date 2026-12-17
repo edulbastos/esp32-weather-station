@@ -49,6 +49,7 @@ a { color: var(--hum); }
 .chart .grid { stroke: var(--line); }
 .chart svg { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 .chart .series { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
+.chart .band { stroke: none; opacity: 0.22; }
 .chart .cursor { pointer-events: none; }
 .chart .cursor line { stroke: var(--muted); stroke-dasharray: 3 3; }
 .chart .cursor circle { stroke: var(--card); stroke-width: 2; }

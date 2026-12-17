@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__, alerts, auth, db, ingest, maintenance
 from .config import Config
 from .events import Broadcaster
+from .longcharts import PERIODS, LongCharts
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,7 @@ def safe_next(target: str | None) -> str:
 def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: bool = True) -> FastAPI:
     broadcaster = broadcaster or Broadcaster()
     limiter = auth.RateLimiter(cfg.login_max_failures, cfg.login_window_s)
+    long_charts = LongCharts(cfg.time_zone, cfg.long_chart_cache_s)
     local = threading.local()
     # FR-4.8 (since v1.0.4): the static files are linked with the version as a
     # query (`/static/style.css?v=1.0.4`), so every release reaches browsers
@@ -270,6 +272,16 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
         now = int(time.time())
         periods = [db.chart_period(conn(), st, h, p, now) for h, p in db.CHART_PERIODS]
         return no_store(JSONResponse({"server_time": now, "periods": periods}))
+
+    @app.get("/api/stations/{device_id}/charts/{period}")
+    def api_long_chart(request: Request, device_id: str, period: str):
+        """FR-5.7: 30 days or 1 year, on their own since they take longer."""
+        api_user(request)
+        if period not in PERIODS:
+            raise HTTPException(404, "Unknown chart period")
+        st = station_or_404(device_id)
+        now = int(time.time())
+        return no_store(JSONResponse({"server_time": now, "period": long_charts.get(conn(), st, period, now)}))
 
     @app.get("/api/stations/{device_id}/history")
     def api_history(request: Request, device_id: str, hours: int = Query(24, ge=1, le=8760),

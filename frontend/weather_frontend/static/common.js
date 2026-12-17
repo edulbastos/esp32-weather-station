@@ -35,7 +35,7 @@ const WS = (() => {
   }
 
   function fmtDuration(s) {
-    return s >= 3600 ? +(s / 3600).toFixed(1) + " h" : s >= 60 ? Math.round(s / 60) + " min" : s + " s";
+    return s >= 86400 && s % 86400 === 0 ? s / 86400 + " d" : s >= 3600 ? +(s / 3600).toFixed(1) + " h" : s >= 60 ? Math.round(s / 60) + " min" : s + " s";
   }
 
   // Station FR-11.2: ICAO standard atmosphere.
@@ -185,6 +185,20 @@ const WS = (() => {
 
   // Chart of the station page (FR-8.4 of the station): grid, axes, a line that
   // breaks after `gap` seconds. Returns the scale for the cursor.
+  // FR-5.8: month starts as the labels of a long time axis, as many as fit.
+  function monthTicks(t0, t1, room) {
+    const first = new Date(t0 * 1000), last = new Date(t1 * 1000);
+    const months = (last.getFullYear() - first.getFullYear()) * 12 + last.getMonth() - first.getMonth();
+    const step = [1, 2, 3, 4, 6].find((n) => months / n <= room) || 12;
+    const ticks = [];
+    for (let d = new Date(first.getFullYear(), first.getMonth() + 1, 1); d / 1000 <= t1;
+         d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+      if (d.getMonth() % step === 0) ticks.push(d / 1000);
+    }
+    return ticks;
+  }
+
+  // pts: [time, value] or, with a band (FR-5.6), [time, value, lowest, highest].
   function drawChart(svg, pts, series, digits, gap) {
     const W = svg.clientWidth || 600, H = 170;
     const L = 46, R = 10, T = 8, B = 22;
@@ -194,7 +208,9 @@ const WS = (() => {
       return null;
     }
     const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
-    const ax = niceAxis(Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1])), digits);
+    const band = pts[0].length > 2;
+    const ax = niceAxis(Math.min(...pts.map((p) => p[band ? 2 : 1])), Math.max(...pts.map((p) => p[band ? 3 : 1])),
+                        digits);
     const vmin = ax.lo, vmax = ax.hi;
     const x = (t) => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
     const y = (v) => T + (vmax - v) / (vmax - vmin) * (H - T - B);
@@ -206,13 +222,37 @@ const WS = (() => {
       out += `<text x="${L - 6}" y="${yy}" dy="4" text-anchor="end">${v.toFixed(ax.decimals)}</text>`;
     }
     const ticks = W < 420 ? 2 : 4;
-    const days = t1 - t0 > 2 * 86400;
-    for (let i = 0; i <= ticks; i++) {
+    const days = t1 - t0 > 2 * 86400, months = t1 - t0 > 100 * 86400;
+    if (months) {
+      for (const t of monthTicks(t0, t1, (W - L - R) / 62)) {
+        if (x(t) < L + 22 || x(t) > W - R - 22) continue;  // would stick out of the chart
+        const label = new Date(t * 1000).toLocaleDateString([], { month: "2-digit", year: "numeric" });
+        out += `<text x="${x(t).toFixed(1)}" y="${H - 6}" text-anchor="middle">${label}</text>`;
+      }
+    }
+    for (let i = 0; i <= ticks && !months; i++) {
       const t = t0 + (t1 - t0) * i / ticks, date = new Date(t * 1000);
       const label = days ? date.toLocaleDateString([], { day: "2-digit", month: "2-digit" })
                          : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
       const anchor = i === 0 ? "start" : i === ticks ? "end" : "middle";
       out += `<text x="${x(t).toFixed(1)}" y="${H - 6}" text-anchor="${anchor}">${label}</text>`;
+    }
+    if (band) {
+      // One closed area per stretch without a gap: along the highest values, back along the lowest.
+      let part = [], areas = "";
+      const close = () => {
+        if (part.length > 1) {
+          const line = (list, i) => list.map((p) => x(p[0]).toFixed(1) + "," + y(p[i]).toFixed(1)).join("L");
+          areas += "M" + line(part, 3) + "L" + line(part.slice().reverse(), 2) + "Z";
+        }
+        part = [];
+      };
+      for (const p of pts) {
+        if (part.length && p[0] - part[part.length - 1][0] > gap) close();
+        part.push(p);
+      }
+      close();
+      out += `<path class="band ${series}" d="${areas}"/>`;
     }
     let d = "", prev = null;
     for (const [t, v] of pts) {

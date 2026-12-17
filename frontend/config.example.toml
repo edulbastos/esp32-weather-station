@@ -14,6 +14,9 @@ backup_keep = 7                                     # NFR-2.3
 backup_hour = 3                                     # daily backup and retention at 03:30 local time
 retention_days = 0                                  # FR-5.1: 0 = keep every reading forever
 
+time_zone = "America/Sao_Paulo"                     # days of the 30-day and 1-year charts (FR-5.5)
+long_chart_cache_s = 600                            # FR-5.7: these two are computed again after 10 minutes
+
 session_days = 30                                   # FR-2.4
 login_max_failures = 5                              # FR-2.6, within login_window_s
 login_window_s = 900

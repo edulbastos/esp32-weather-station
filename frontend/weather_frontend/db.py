@@ -316,29 +316,35 @@ def get_station(conn: sqlite3.Connection, device_id: str) -> dict | None:
     return st
 
 
-def chart_period(conn: sqlite3.Connection, station: dict, hours: int, points: int, now: int) -> dict:
+def chart_period(conn: sqlite3.Connection, station: dict, hours: int, points: int, now: int,
+                 offset: int = 0, extremes: bool = False) -> dict:
     """FR-5.2: the readings of the last `hours`, averaged into `points` buckets aligned in UTC.
 
     Records are [time, temperature_c, humidity_rh, pressure_msl_hpa], in the
-    format of the station's /api/history, one list per sensor group.
+    format of the station's /api/history, one list per sensor group. With
+    `offset` the buckets are aligned in the time zone that many seconds ahead
+    of UTC; with `extremes` the lowest and the highest value of each of the
+    three follow in every record (FR-5.6).
     """
     bucket = max(1, round(hours * 3600 / points))
-    start = (now // bucket) * bucket - (points - 1) * bucket
+    start = ((now + offset) // bucket) * bucket - offset - (points - 1) * bucket
     factor = derive.msl_factor(station.get("altitude_m") or 0)
     sensors = []
     for g in station["sensors"]:
         ids = g["sensor_ids"]
-        marks = ",".join("?" * len(ids))
+        marks = ",".join(f":id{i}" for i in range(len(ids)))
+        values = ("temperature_c", "humidity_rh", "COALESCE(pressure_msl_hpa, pressure_hpa * :factor)")
+        columns = [f"AVG({v})" for v in values]
+        if extremes:
+            columns += [f"{f}({v})" for v in values for f in ("MIN", "MAX")]
         rows = conn.execute(
-            f"SELECT time / ? AS b, AVG(time) AS t, AVG(temperature_c) AS temp, AVG(humidity_rh) AS hum, "
-            f"AVG(COALESCE(pressure_msl_hpa, pressure_hpa * ?)) AS pres "
-            f"FROM readings WHERE device_id = ? AND sensor_id IN ({marks}) AND time >= ? "
+            f"SELECT (time + :offset) / :bucket AS b, AVG(time), {', '.join(columns)} "
+            f"FROM readings WHERE device_id = :device AND sensor_id IN ({marks}) AND time >= :start "
             f"GROUP BY b ORDER BY b",
-            (bucket, factor, station["device_id"], *ids, start),
+            {"offset": offset, "bucket": bucket, "factor": factor, "device": station["device_id"], "start": start,
+             **{f"id{i}": sid for i, sid in enumerate(ids)}},
         ).fetchall()
-        records = [
-            [round(r["t"]), _round(r["temp"], 2), _round(r["hum"], 2), _round(r["pres"], 2)] for r in rows
-        ]
+        records = [[round(r[1]), *(_round(v, 2) for v in tuple(r)[2:])] for r in rows]
         sensors.append({"key": g["key"], "sensor_id": g["sensor_id"], "index": g["index"], "records": records})
     return {
         "hours": hours,

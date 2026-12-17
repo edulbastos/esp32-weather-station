@@ -1,6 +1,6 @@
 # Functional Specification: Weather Station Frontend
 
-**Version:** 1.2.0
+**Version:** 1.3.0
 
 ## Document Control
 
@@ -18,6 +18,7 @@
 | 1.0.7   | 2026-12-12 | Documentation only: the broker now also has a TLS listener on port 8883 (Let's Encrypt certificate, TLS 1.2 kept for an older device), which the stations use since station v2.9.0 (station FR-6.8). The backend stays on the plain local listener, which never leaves the server (section 6.5). The TLS part of the section 7 item is done; the access list stays open. |
 | 1.1.0   | 2026-12-12 | Reads the MQTT interface version 3 of the station (station v3.0.0) next to version 2: data per sensor position (`.../data/<index>`), the version field `schema` (a later version is dropped and logged), the cleared v2 data topic ignored, and the new `health` message, kept per station (FR-3.10, FR-3.11; FR-3.1, FR-3.4, FR-3.5, FR-3.7 changed). The station footer shows the heap, the uptime and start reason, TLS, Wi-Fi drops and rejected samples, and the age of the health message (FR-4.9; FR-4.2 changed). Database schema 2 (table `health`). Installed before any station runs v3.0.0. |
 | 1.2.0   | 2026-12-17 | Alerts as push notifications to a phone over ntfy: a station not online for 10 minutes, the broker not reachable, or a value beyond a configured limit, each reported once at its start and once at its end, also across restarts; off until `[alerts]` is configured (FR-6.1 to FR-6.7), with the command `alert test`. Readings a station replays after a connection loss (station FR-16.3) are stored but never shown or judged as current (FR-3.12; FR-3.4, FR-4.3 changed). Database schema 3 (tables `alerts`, `alert_messages`). Installed before any station replays readings (station FR-16.6). |
+| 1.3.0   | 2026-12-17 | Station page: the chart periods 30 days (points of 6 hours) and 1 year (points of a day), with a band from the lowest to the highest reading of each point; loaded only when chosen, kept by the backend for 10 minutes (FR-5.5 to FR-5.9; FR-4.2, FR-5.2, NFR-1.1 changed). New settings `time_zone` and `long_chart_cache_s`, both with defaults. The database schema is unchanged. |
 
 ### Requirement Markers
 *   **`[PROPOSED]`**: The requirement is new and not implemented yet.
@@ -134,7 +135,7 @@ The layout has two levels: the **overview** (`/`) with one card per station, and
 
     *   **Station card:** the name (or the device identifier when there is none) as a link to the station page; the status (FR-4.4); the device identifier; the RSSI of the latest reading (`rssi_dbm`, with the signal bars of station FR-5.7 derived from it); the age of the latest reading (`12 s ago`).
     *   **Sensor card**, one per sensor position of the station, in the order of `index`: the sensor identifier, and one value per channel of the sensor as listed in the `info` message (`channels`: identifier, unit, resolution). For the BME280 channels this is the temperature; the humidity with the dew point below it; the sea-level pressure with the tendency arrow and text below it (station FR-13.1); and the forecast text (station FR-13.2) on a line of its own. A channel the frontend does not know is shown with its identifier, value and unit as received, so a new sensor type needs no change of the layout.
-*   **FR-4.2** [v1.0.0, CHANGED v1.0.3, CHANGED v1.0.5, CHANGED v1.1.0]: [v1.1.0] For a station of v3.x the footer also shows the heap figures and the other health figures (FR-4.9). The **station page** MUST show the same content as the page of the station (station FR-8.2 to FR-8.9, FR-10.5, FR-11.x, FR-13.x), with these differences:
+*   **FR-4.2** [v1.0.0, CHANGED v1.0.3, CHANGED v1.0.5, CHANGED v1.1.0, CHANGED v1.3.0]: [v1.3.0] The page has two more chart periods than the page of the station, 30 days and 1 year (FR-5.5). [v1.1.0] For a station of v3.x the footer also shows the heap figures and the other health figures (FR-4.9). The **station page** MUST show the same content as the page of the station (station FR-8.2 to FR-8.9, FR-10.5, FR-11.x, FR-13.x), with these differences:
     *   **Header:** `Weather Station · <name>` and, on the right, the status (FR-4.4), the RSSI and the age of the latest reading, plus a link back to the overview.
     *   **One sensor card per sensor position**, each holding its value cards (as on the station: Temperature, Humidity with dew point, Pressure (sea level) with station pressure and tendency, Forecast) and below them its three charts (temperature, humidity, sea-level pressure). With a single sensor the page looks like the station page; with several, each sensor card has a heading with the sensor identifier and position (`bme280-3fa91c07 · position 0 · i2c@0x76`).
     *   **Chart periods:** 1 hour, 24 hours (default) and 7 days, chosen with buttons shared by all charts of the page and remembered by the browser, as in station FR-8.4. One cursor is shared by all charts of the page, with the behavior of station FR-8.7 (mouse and touch). [v1.0.3] The value axis has its grid lines at round values, as in station FR-8.4 since station v2.8.2; before, the lines were at thirds of the range and only their labels were rounded, so a point could lie off the line of its value. [v1.0.5] The cursor label shows two decimals, as in station FR-8.7 since station v2.8.3; with one decimal a point of 26.17 was labelled `26.2` but lay below the `26.2` line.
@@ -157,9 +158,32 @@ The layout has two levels: the **overview** (`/`) with one card per station, and
 
 ### 3.5 History and Charts
 *   **FR-5.1** [v1.0.0]: The backend MUST keep every reading for as long as the configuration says (`retention_days`, default 0 = forever). At the default publish interval of 60 s a sensor produces about 525,600 readings a year, some 40 MB of database with indexes. A daily job deletes readings older than the retention, when one is set.
-*   **FR-5.2** [v1.0.0]: The chart data MUST be averaged into time buckets by the backend, with the numbers of the station (station FR-8.4 since v2.3.2): 60 buckets of 1 minute for 1 hour, 96 of 15 minutes for 24 hours, 84 of 2 hours for 7 days, aligned to the bucket size in UTC. A bucket without readings is left out, and the page breaks the line after a gap longer than three buckets or three publish intervals, as on the station. The pressure chart shows `pressure_msl_hpa` (for readings without it, the station pressure reduced with the `altitude_m` of `info` and the formula of station FR-11.2).
+*   **FR-5.2** [v1.0.0, CHANGED v1.3.0]: Since v1.3.0 there are also periods of 30 days and 1 year, with buckets aligned to local midnight (FR-5.5). The chart data MUST be averaged into time buckets by the backend, with the numbers of the station (station FR-8.4 since v2.3.2): 60 buckets of 1 minute for 1 hour, 96 of 15 minutes for 24 hours, 84 of 2 hours for 7 days, aligned to the bucket size in UTC. A bucket without readings is left out, and the page breaks the line after a gap longer than three buckets or three publish intervals, as on the station. The pressure chart shows `pressure_msl_hpa` (for readings without it, the station pressure reduced with the `altitude_m` of `info` and the formula of station FR-11.2).
 *   **FR-5.3** [v1.0.0]: The resolution of the frontend charts follows the publish interval, not the measurement interval: with the default 60 s, the 1-hour chart has one reading per bucket, while the station page, fed every 2 s, is smoother. This is expected and is stated below the charts (`each point is the average of N minutes; readings every 60 s`).
 *   **FR-5.4** [v1.0.0]: The administrator MUST be able to import a CSV file downloaded from a station (`/history.csv`, station FR-10.6 format: `device_id,sensor_id,seq,time,temperature_c,humidity_rh,pressure_hpa`) with the command-line tool (`import <file>`), so the frontend holds the history from before it was started. Rows already stored (same device, sensor and time) are skipped; rows without a time are skipped; `pressure_msl_hpa` and `dew_point_c` are computed from the station's `altitude_m` (from the latest `info`) and the formulas of station FR-11.2 and FR-11.3. The tool reports the rows read, stored and skipped.
+
+*   **FR-5.5** [v1.3.0]: The station page MUST also offer the chart periods **30 days** and **1 year**, as two more buttons next to 1 hour, 24 hours and 7 days, for all charts of the page and remembered by the browser like these (FR-4.2). Changes FR-4.2 and FR-5.2. The page built into the station keeps its three periods.
+
+    | Period  | Buckets | Each point    | Alignment |
+    |---------|---------|---------------|-----------|
+    | 30 days | 120     | 6 hours       | local midnight |
+    | 1 year  | 365     | 1 day         | local midnight |
+
+    *   **Local midnight:** in the time zone `time_zone` of the configuration (an IANA name, default `America/Sao_Paulo`), so a point of the 1-year chart is a calendar day. The shorter periods stay aligned in UTC. The UTC offset of today applies to the whole period; in a zone with daylight saving time, the days of the other half of the year are therefore shifted by an hour.
+    *   **Less data than the period:** the chart begins with the first stored reading, as today. The history reaches back to the first reading the frontend received, or further with an import (FR-5.4), and is limited by `retention_days` (FR-5.1).
+*   **FR-5.6** [v1.3.0]: In these two periods each chart MUST show, besides the line of the averages, a **band from the lowest to the highest reading** of each bucket, in the color of the series with low opacity. An average of 6 hours or a day hides the extremes: a day from 15 to 32 °C is a point at about 23 °C.
+    *   **Value axis:** covers the band, with grid lines at round values as in the other periods (FR-4.2).
+    *   **Gaps:** the band breaks where the line breaks (longer than three buckets, FR-5.2).
+    *   **Cursor:** its label also gives the extremes and, for 1 year, the date without a time, e.g. `23.41 °C (15.20 to 32.05) · 17/12/2026`.
+    *   **Accuracy:** the extremes are those of the published readings (one per 60 s by default, FR-5.3), which is stated below the charts: `each point is the average of 1 d, the band its lowest and highest reading`.
+    *   **Phone:** the cursor label is wider than half a chart there, so it is moved to stay inside the chart.
+    *   The shorter periods have no band.
+*   **FR-5.7** [v1.3.0]: The two periods MUST be loaded only when they are chosen, with an endpoint of their own (section 6.2), so opening a station page does not become slower.
+    *   **While loading** the charts show `Loading…`; after a failure the page tries again as for the other periods.
+    *   **Kept by the backend** for 10 minutes per station and period (`long_chart_cache_s`), since one reading changes a point of 6 hours or a day very little. Simultaneous requests for the same chart compute it only once. Readings imported or replayed (FR-3.12) appear at the latest after that time.
+    *   **Live updates:** new readings go to the value cards and the shorter periods as before, not to these two; while one of them is shown, the page loads it again every 10 minutes.
+*   **FR-5.8** [v1.3.0]: The time axis of the two periods MUST be readable on a phone: day and month for 30 days, month and year for 1 year, with as many labels as fit without overlapping. The labels of the 1-year chart stand at the first day of a month. While its data span less than about 100 days, it shows day and month instead.
+*   **FR-5.9** [v1.3.0]: The first computation of a 1-year chart may take up to 3 s for a station with 4 sensors, and one from the cache at most 1 s; meanwhile other pages, the live updates and the ingestion go on. Changes NFR-1.1, whose 1 s stays for the other periods. No change of the database schema: the charts are computed from the stored readings. If the server turns out to be slower than this, a table of daily values is the next step.
 
 ### 3.6 Alerts
 The frontend tells the administrator about a problem without anyone having to open the page. The alerts are configured on the server and only report; they send nothing to a station (FR-1.3).
@@ -187,7 +211,7 @@ The frontend tells the administrator about a problem without anyone having to op
 ## 4. Non-Functional Requirements
 
 ### 4.1 Performance
-*   **NFR-1.1** [v1.0.0]: The overview and a station page MUST be complete (values and the charts of the selected period) within 1 s on a broadband connection, for up to 20 stations with 4 sensors each and one year of readings. The chart query uses an index on (device, sensor, time).
+*   **NFR-1.1** [v1.0.0, CHANGED v1.3.0]: Since v1.3.0 the charts of 30 days and 1 year may take longer (FR-5.9). The overview and a station page MUST be complete (values and the charts of the selected period) within 1 s on a broadband connection, for up to 20 stations with 4 sensors each and one year of readings. The chart query uses an index on (device, sensor, time).
 *   **NFR-1.2** [v1.0.0]: A new reading MUST appear on an open page within 2 s of its arrival at the broker.
 *   **NFR-1.3** [v1.0.0]: The backend MUST run on a small server: below 150 MB of RAM and with negligible CPU at idle.
 
@@ -249,6 +273,7 @@ All endpoints need a session (FR-1.2) and answer JSON, except where noted. Besid
 | `GET /api/stations` | All stations with status, `info`, and per sensor the latest reading (overview). |
 | `GET /api/stations/<device_id>` | One station: `info`, status, latest reading per sensor, `metar`, sensor changes. |
 | `GET /api/stations/<device_id>/charts` | The three periods of FR-5.2 in one answer, per sensor: `{"periods":[{"hours":24,"bucket_s":900,"publish_period_s":60,"sensors":[{"key":"p0","sensor_id":…,"index":0,"records":[[time,t,rh,p_msl],…]}]}]}` (format of the station's `/api/charts`, grouped by sensor). |
+| `GET /api/stations/<device_id>/charts/<period>` | [v1.3.0] One of the two periods of FR-5.5, `30d` or `1y`: `{"server_time":…,"period":{…}}`, the period in the format above; each record continues with the extremes: `[time,t,rh,p_msl,t_min,t_max,rh_min,rh_max,p_min,p_max]`. Another period answers 404. |
 | `GET /api/stations/<device_id>/history?hours=N&points=P` | One period, same format (N 1 to 8760, P 10 to 1440). |
 | `GET /api/events` | Server-Sent Events: `reading`, `status`, `info`, `metar`, `health`, each with the device identifier and the payload; [v1.2.0] `history` with the device identifier only, when replayed readings were stored (FR-3.12); a comment line every 25 s keeps the connection open. |
 | `GET /stations/<device_id>/history.csv` | CSV of FR-4.7. |
@@ -318,6 +343,6 @@ A local test covers the pages, the authentication, the live updates, the charts,
 *   ~~**Heap and diagnostics over MQTT:** the station page shows the heap (station FR-8.9), which the MQTT messages do not carry; a periodic `.../health` message would let the frontend show it.~~ [CHANGED v1.1.0] Done: the `health` message of station FR-14.3, shown since v1.1.0 (FR-4.9).
 *   **Station management** (no longer read-only): calibration, name, altitude, METAR airport, display, over MQTT commands to the station. Needs a station requirement for a command topic and roles in the frontend.
 *   **Roles and per-user station lists:** e.g. a user who sees only some stations.
-*   **Longer chart periods:** 30 days and 1 year, which the stored history allows.
+*   ~~**Longer chart periods:** 30 days and 1 year, which the stored history allows.~~ [CHANGED v1.3.0] Done (FR-5.5 to FR-5.9).
 *   **Comparing sensors:** one chart with a line per sensor or per station (indoor vs. outdoor).
 *   **Alerts by e-mail:** ~~e-mail or push when a station goes offline or a value crosses a limit.~~ [CHANGED v1.2.0] Push is done (FR-6.1 to FR-6.7); e-mail over SMTP stays open.
