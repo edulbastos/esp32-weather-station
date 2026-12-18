@@ -298,6 +298,11 @@ constexpr uint32_t    REPLAY_CYCLE_MS       = MQTT_NETWORK_TIMEOUT_MS;
 // ---------------------------------------------------------------------------
 // Data partition defined in partitions.csv (project root)
 constexpr const char *HISTORY_PARTITION_LABEL = "history";
+// A long read of the history gives up the CPU for HISTORY_YIELD_MS after this
+// much work, so the idle task runs and its watchdog (5 s) stays quiet (FR-8.5).
+constexpr uint32_t    HISTORY_WORK_MS        = 500;
+constexpr uint32_t    HISTORY_YIELD_MS       = 10;    // at least one tick (100 Hz)
+static_assert(pdMS_TO_TICKS(HISTORY_YIELD_MS) >= 1, "HISTORY_YIELD_MS is shorter than a tick");
 // Serial console used to read the history (`log` command)
 constexpr const char *CONSOLE_PROMPT      = "weather> ";
 

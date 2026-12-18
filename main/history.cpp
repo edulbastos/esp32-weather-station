@@ -12,6 +12,7 @@
 #include "esp_rom_crc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "identity.h"
 #include "quality.h"
 #include "replay.h"
@@ -599,7 +600,14 @@ esp_err_t visit(uint32_t last_n, const Visitor &fn)
     char device_id[20];
     char sensor_ids[MAX_SENSORS][24];
 
+    TickType_t resumed = xTaskGetTickCount();
     for (size_t i = first_i; i <= s_sectors; i++) {
+        // FR-8.5: a fast reader (the CSV download on a good link) never waits,
+        // which would starve the idle task. The history is not locked here.
+        if (xTaskGetTickCount() - resumed >= pdMS_TO_TICKS(config::HISTORY_WORK_MS)) {
+            vTaskDelay(pdMS_TO_TICKS(config::HISTORY_YIELD_MS));
+            resumed = xTaskGetTickCount();
+        }
         const size_t sector = (head + i) % s_sectors;  // oldest sector first
         esp_err_t err;
         {
