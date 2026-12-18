@@ -42,7 +42,7 @@ To save the output on the PC, press `Ctrl+T` then `Ctrl+L` in the monitor before
 |---|---|
 | `/` | the web page |
 | `/history.csv` | the whole history as CSV |
-| `/api/current` | current values, identifiers, calibration, airport check, Wi-Fi signal, firmware version and memory |
+| `/api/current` | current values, identifiers, calibration, airport check, active alarms, Wi-Fi signal, firmware version and memory |
 | `/api/info` | device, firmware, intervals and sensors, as the MQTT `info` message |
 | `/api/charts` | the three chart periods of the page in one answer |
 | `/api/history?hours=24&points=96` | the last N hours averaged into P points |

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -228,6 +229,34 @@ int form_value(const char *body, const char *key, char *out, size_t len)
         }
     }
     return 0;
+}
+
+// FR-17.2: the form fields of the alarm limits.
+constexpr const char *LIMIT_KEYS[ALARM_VALUES][ALARM_SIDES] = {
+    {"alarm_temp_min", "alarm_temp_max"},
+    {"alarm_hum_min", "alarm_hum_max"},
+    {"alarm_press_min", "alarm_press_max"},
+};
+
+// Reads a limit; empty = none, missing = unchanged. Takes a decimal comma
+// too. False when it is not a number.
+bool form_limit(const char *body, const char *key, float &limit)
+{
+    char text[12] = "";
+    const int found = form_value(body, key, text, sizeof(text));
+    if (found <= 0) {
+        return found == 0;
+    }
+    if (text[0] == '\0') {
+        limit = NAN;
+        return true;
+    }
+    if (char *comma = strchr(text, ',')) {
+        *comma = '.';
+    }
+    char *end = nullptr;
+    limit = strtof(text, &end);
+    return end != text && *end == '\0' && std::isfinite(limit);
 }
 
 // --- Wi-Fi -------------------------------------------------------------------
@@ -572,7 +601,7 @@ esp_err_t handle_page(httpd_req_t *req)
 esp_err_t handle_settings(httpd_req_t *req)
 {
     const settings::Settings &s = settings::get();
-    constexpr size_t SIZE = 2560;
+    constexpr size_t SIZE = 2816;
     std::unique_ptr<char[]> buf(new (std::nothrow) char[SIZE]);
     if (buf == nullptr) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "out of memory");
@@ -590,6 +619,16 @@ esp_err_t handle_settings(httpd_req_t *req)
     t.str(s.name);
     t.add(",\"altitude_m\":%ld,\"metar\":", static_cast<long>(s.altitude_m));
     t.str(s.metar);
+    for (size_t v = 0; v < ALARM_VALUES; v++) {
+        for (size_t side = 0; side < ALARM_SIDES; side++) {
+            const float limit = s.alarm_limits.at[v][side];
+            if (std::isnan(limit)) {
+                t.add(",\"%s\":null", LIMIT_KEYS[v][side]);
+            } else {
+                t.add(",\"%s\":%.1f", LIMIT_KEYS[v][side], limit);
+            }
+        }
+    }
     t.add(",\"limits\":{\"ssid\":%u,\"wifi_password_min\":%u,\"wifi_password_max\":%u,\"mqtt_uri\":%u,"
           "\"mqtt_username\":%u,\"mqtt_password\":%u,\"name\":%u,\"altitude_min\":%d,\"altitude_max\":%d}}",
           static_cast<unsigned>(config::SETTINGS_SSID_MAX), static_cast<unsigned>(config::SETTINGS_WIFI_PASS_MIN),
@@ -715,6 +754,13 @@ esp_err_t handle_save(httpd_req_t *req)
         return send_error(req, "400 Bad Request", "Altitude: a whole number of metres");
     }
     s.altitude_m = static_cast<int32_t>(std::clamp<long>(alt, INT32_MIN / 2, INT32_MAX / 2));
+    for (size_t v = 0; v < ALARM_VALUES; v++) {
+        for (size_t side = 0; side < ALARM_SIDES; side++) {
+            if (!form_limit(body.get(), LIMIT_KEYS[v][side], s.alarm_limits.at[v][side])) {
+                return send_error(req, "400 Bad Request", "Alarm limits: a number, or empty for none");
+            }
+        }
+    }
 
     char why[96];
     if (!settings::validate(s, why, sizeof(why))) {

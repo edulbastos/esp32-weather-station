@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include "alarms.h"
 #include "config.h"
 #include "esp_event.h"
 #include "esp_http_server.h"
@@ -232,8 +233,8 @@ esp_err_t handle_current(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Data busy, try again");
     }
 
-    // On the heap: with the METAR object the answer is about 1 KB.
-    constexpr size_t JSON_BYTES = 1664;
+    // On the heap: with the METAR object the answer and the alarms the answer is about 1.5 KB.
+    constexpr size_t JSON_BYTES = 1664 + alarms::JSON_BYTES;
     std::unique_ptr<char[]> buf(new (std::nothrow) char[JSON_BYTES]);
     if (!buf) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
@@ -260,15 +261,21 @@ esp_err_t handle_current(httpd_req_t *req)
     if (m < 0 || static_cast<size_t>(m) >= sizeof(metar_json)) {
         snprintf(metar_json, sizeof(metar_json), "null");
     }
+    // FR-17.5: the active alarms, empty without one.
+    char alarms_json[alarms::JSON_BYTES];
+    const int a = alarms::json(alarms_json, sizeof(alarms_json));
+    if (a < 0 || static_cast<size_t>(a) >= sizeof(alarms_json)) {
+        snprintf(alarms_json, sizeof(alarms_json), "[]");
+    }
     const int n = snprintf(json, JSON_BYTES,
                            "{\"device_id\":\"%s\",\"name\":\"%s\",\"sensor_id\":\"%s\",\"firmware\":\"%s\","
                            "\"heap_free_kb\":%u,\"heap_min_kb\":%u,\"heap_largest_kb\":%u,\"altitude_m\":%d,"
                            "\"calibration\":{\"temperature_c\":%.2f,\"humidity_rh\":%.2f,\"pressure_hpa\":%.1f},"
-                           "\"metar\":%s,",
+                           "\"metar\":%s,\"alarms\":%s,",
                            identity::device_id(), identity::device_name_json(), sensor_id,
                            identity::firmware_version(), heap.free_kb, heap.min_kb, heap.largest_kb,
                            quality::altitude_m(), cal.temp_centi / 100.0, cal.hum_centi / 100.0,
-                           cal.press_deci / 10.0, metar_json);
+                           cal.press_deci / 10.0, metar_json, alarms_json);
     if (n < 0 || static_cast<size_t>(n) >= JSON_BYTES) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Answer does not fit");
     }

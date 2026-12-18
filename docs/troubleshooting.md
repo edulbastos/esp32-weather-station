@@ -13,6 +13,7 @@ Start with `sys` on the serial console (`idf.py -p /dev/ttyUSB0 monitor`). It sh
 | No data at the broker | the `MQTT connection error:` line in the log gives the cause, see [MQTT](mqtt.md#encryption) |
 | Wi-Fi is connected but nothing gets through | the station [recovers by itself](#automatic-recovery) in a few minutes |
 | `SENSOR ERROR` on the display | the wiring of the BME280, see [Valid range](measurements.md#valid-range) |
+| A value on the display blinks | a [local alarm](alarm.md): press BOOT to acknowledge it |
 | The blue LED blinks | the display or the sensor did not start: check the wiring and the log |
 | Old or missing values after an update | [Updating](updating.md) |
 
@@ -86,4 +87,5 @@ health: Restarted by the task watchdog: taskLog was silent for 185 s (blocked)
 | `setup show` | the settings, with the passwords masked |
 | `log info` | the state of the history |
 | `cal` | the calibration |
+| `alarm` | the alarm limits, the active alarms and the buzzer |
 | `help` | all commands |

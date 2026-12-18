@@ -17,6 +17,8 @@
 // local network. Holding BOOT for 5 s, the `setup` console command, or a
 // station without a Wi-Fi network start setup mode (provisioning, FR-12.x)
 // instead of the network: an access point with a setup page for the settings.
+// The local alarm (alarms, FR-17.x) judges every reading; the display blinks
+// the affected value until a press of BOOT.
 // i2cMutex serializes access to the shared I2C bus, dataMutex protects the
 // latest measurement shared between the tasks.
 // Wi-Fi and NTP (net_time) run in the background and provide the time of day;
@@ -28,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include "alarms.h"
 #include "bme280.h"
 #include "sim_sensor.h"
 #include "charts.h"
@@ -247,7 +250,17 @@ void draw_trend_icon(int x, int y, int direction)
     }
 }
 
-void render_screen(const SharedData &data, bool measure_icon)
+// FR-17.4: the mark of an acknowledged alarm, between the label (and the
+// tendency arrow) and the value.
+constexpr int ALARM_MARK_X = 4 * 6 + 3 + TREND_ICON_W + 1;
+
+// FR-17.4: in the second half of the blink period the value is left out.
+bool blink_hidden()
+{
+    return pdTICKS_TO_MS(xTaskGetTickCount()) / config::ALARM_BLINK_MS % 2 != 0;
+}
+
+void render_screen(const SharedData &data, bool measure_icon, const alarms::View &alarm)
 {
     // 128x64: header in the top (yellow) band + three rows at scale 2 in the
     // remaining area. 128x32: three rows at scale 1, no header.
@@ -304,6 +317,16 @@ void render_screen(const SharedData &data, bool measure_icon)
                               (HEADER_H - 7) / 2, title);
         if (config::DISPLAY_YELLOW_ROWS == 0) {
             s_display.draw_hline(0, HEADER_H - 2, Ssd1306::WIDTH);  // two-color panels need no separator
+        }
+    }
+    // FR-17.4: the value of an alarm blinks; acknowledged, it is marked.
+    char *const texts[ALARM_VALUES] = {temp, hum, press};
+    const bool hidden = blink_hidden();
+    for (size_t i = 0; i < ALARM_VALUES; i++) {
+        if (alarm.mark[i] == alarms::Mark::BLINK && hidden) {
+            texts[i][0] = '\0';
+        } else if (alarm.mark[i] == alarms::Mark::ACKNOWLEDGED) {
+            s_display.draw_string(ALARM_MARK_X, FIRST_ROW_Y + static_cast<int>(i) * ROW_PITCH + (7 * SCALE - 7) / 2, "!");
         }
     }
     draw_value_row(FIRST_ROW_Y + 0 * ROW_PITCH, "TEMP", temp, "\x7F" "C", SCALE);
@@ -455,6 +478,11 @@ void taskMeasure(void *)
             charts::add(sample_time, sample);
         }
 
+        // FR-17.3: only valid readings; before the display is woken.
+        if (err == ESP_OK) {
+            alarms::update(sample);
+        }
+
         // FR-2.6: redraw right away so the measurement icon appears on time.
         if (err == ESP_OK && s_display_task != nullptr) {
             xTaskNotifyGive(s_display_task);
@@ -554,6 +582,7 @@ void taskDisplay(void *)
         bool want_on = on;
         const char *reason = "inactivity";
         const bool setup = provisioning::active();
+        alarms::View alarm = alarms::view();
         if (setup) {
             // FR-12.3: the setup screen stays on; FR-9.2 does not apply.
             want_on = true;
@@ -563,6 +592,17 @@ void taskDisplay(void *)
             last_activity = now;
             want_on = req == REQ_TOGGLE ? !on : req == REQ_ON;
             reason = request_source(req);
+            // FR-17.4: during an alarm a press acknowledges it and leaves the
+            // display on; `display off` acknowledges and switches it off.
+            if (req != REQ_ON && alarms::acknowledge(reason)) {
+                alarm = alarms::view();
+                want_on = req == REQ_TOGGLE;
+            }
+        } else if (alarm.unacknowledged) {
+            // FR-17.4: on, and on until acknowledged; FR-9.2 counts from the end.
+            want_on = true;
+            reason = "alarm";
+            last_activity = now;
         } else if (on && auto_off > 0 && now - last_activity >= auto_off) {
             want_on = false;
         }
@@ -596,7 +636,7 @@ void taskDisplay(void *)
             if (setup) {
                 render_setup_screen();
             } else {
-                render_screen(snapshot, measure_icon);
+                render_screen(snapshot, measure_icon, alarm);
             }
         };
         render();
@@ -648,6 +688,11 @@ void taskDisplay(void *)
         TickType_t wait = next_refresh - after;
         if (measure_icon && icon_time - icon_age < wait) {
             wait = icon_time - icon_age;
+        }
+        // FR-17.4: redraw at every change of a blinking value.
+        if (alarm.unacknowledged && !setup) {
+            const uint32_t phase_ms = pdTICKS_TO_MS(after) % config::ALARM_BLINK_MS;
+            wait = std::min(wait, std::max<TickType_t>(1, pdMS_TO_TICKS(config::ALARM_BLINK_MS - phase_ms)));
         }
         ulTaskNotifyTake(pdTRUE, wait);
     }
@@ -817,6 +862,9 @@ esp_err_t start_console(bool with_history)
     if (err == ESP_OK) {
         err = provisioning::register_console_command();
     }
+    if (err == ESP_OK) {
+        err = alarms::register_console_command();
+    }
     if (err == ESP_OK && with_history) {
         err = history::register_console_command();
     }
@@ -840,6 +888,9 @@ extern "C" void app_main(void)
     settings::init();
     identity::set_name(settings::get().name);
     init_status_led();
+    if (alarms::init() != ESP_OK) {  // FR-17.x: early, so the buzzer is silent
+        enter_error_mode("Out of memory", false);
+    }
 
     esp_err_t err = init_i2c_bus();
     if (err != ESP_OK) {

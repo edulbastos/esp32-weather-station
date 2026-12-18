@@ -37,6 +37,9 @@ main/
 ├── forecast.*         # pressure tendency and Zambretti forecast
 ├── metar.*            # check against an airport
 │
+├── alarms.*           # local alarm, buzzer, `alarm` command
+├── alarm_engine.h     # when an alarm starts and ends
+│
 ├── ssd1306.*          # SSD1306 driver with a local frame buffer
 ├── font5x7.h          # 5x7 font
 │

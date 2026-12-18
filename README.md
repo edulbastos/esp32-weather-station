@@ -17,6 +17,7 @@ An ESP32 weather station that measures **temperature**, **humidity** and **air p
 - **MQTT** with optional TLS; readings missed during an outage are sent later
 - **Weather forecast** (Zambretti) from the pressure and its 3-hour tendency
 - **Calibration** per sensor, and an hourly check of the pressure against a nearby airport
+- **Local alarm** on the display, with an optional buzzer, when a value leaves the limits you set
 - **Setup from a phone**, without a computer
 - **Recovers by itself** from network failures and stuck tasks
 
@@ -41,6 +42,8 @@ The BME280 shares the I2C bus with the display:
 | GND | GND |
 | SDA | GPIO 21 |
 | SCL | GPIO 22 |
+
+A buzzer for the [local alarm](docs/alarm.md#buzzer) is optional.
 
 The I2C addresses are `0x76` for the BME280 (SDO to GND; `0x77` if SDO is tied to VCC) and `0x3C` for the display. The full board pinout is in [pinout.png](pinout.png).
 
@@ -123,6 +126,8 @@ On the serial console:
 
 A short press of **BOOT** switches the display off and on. It also switches itself off after 5 minutes without a press; the station keeps working. The serial console offers `display on`, `display off` and `display status`.
 
+During a [local alarm](docs/alarm.md) the affected value blinks and the display stays on; a short press of **BOOT** acknowledges the alarm.
+
 The red PWR LED is wired to the supply and cannot be switched off. The blue LED blinks when the display or the sensor fails at start-up.
 
 ### Web page
@@ -157,10 +162,12 @@ These options are in `idf.py menuconfig`, menu "Weather Station". Those marked w
 | Station name | up to 32 characters | none | 📱 |
 | Altitude | −500 to 9000 m | 0 m | 📱 |
 | METAR airport | ICAO code, e.g. `SBGR` | none (off) | 📱 |
+| Alarm limits (setup page only) | minimum and maximum per value | none (off) | 📱 |
 | Measurement interval | 1 to 3600 s | 2 s | |
 | MQTT publish interval | 1 to 86400 s | 60 s | |
 | History log interval | 1 to 86400 s | 60 s | |
 | Display switch-off after inactivity | 0 (never) to 1440 min | 5 min | |
+| Buzzer for the alarm, and its active level | on or off | off | |
 | Simulated sensor (tests only) | on or off | off | |
 
 **Set the altitude:** without it, the sea-level pressure and the forecast are wrong.
@@ -173,6 +180,7 @@ Everything else, such as pins, I2C addresses, time zone (default UTC−3) and NT
 |---|---|
 | [MQTT](docs/mqtt.md) | topics, message fields, encryption, missed readings |
 | [Measurements](docs/measurements.md) | sea-level pressure, calibration, airport check, tendency and forecast |
+| [Local alarm](docs/alarm.md) | limits, display, buzzer wiring and test |
 | [History](docs/history.md) | CSV download, console commands, HTTP addresses |
 | [Troubleshooting](docs/troubleshooting.md) | Wi-Fi, web page and MQTT problems, diagnostic commands |
 | [Development](docs/development.md) | architecture, source files, simulated sensor |

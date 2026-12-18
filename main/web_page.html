@@ -33,6 +33,9 @@
   .value { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .unit { font-size: 15px; font-weight: 400; color: var(--muted); margin-left: 4px; }
   .sub { color: var(--muted); font-size: 13px; min-height: 1.45em; }
+  .card.alarm { border-color: var(--temp); box-shadow: 0 0 0 1px var(--temp); }
+  .alarm-note { color: var(--temp); font-weight: 600; }
+  .alarm-note:empty { display: none; }
   .value-text { font-size: 20px; font-weight: 600; line-height: 1.25; margin: 8px 0 4px; min-height: 1.25em; }
   .charts { display: grid; gap: 12px; }
   .chart svg { display: block; width: 100%; height: 170px; margin-top: 4px; }
@@ -80,14 +83,17 @@
 
   <section class="cards">
     <div class="card"><div class="label">Temperature</div>
-      <div class="value"><span id="temp">--.--</span><span class="unit">°C</span></div></div>
+      <div class="value"><span id="temp">--.--</span><span class="unit">°C</span></div>
+      <div class="sub alarm-note" id="alarm-temperature_c"></div></div>
     <div class="card"><div class="label">Humidity</div>
       <div class="value"><span id="hum">--.--</span><span class="unit">%RH</span></div>
-      <div class="sub" id="dew"></div></div>
+      <div class="sub" id="dew"></div>
+      <div class="sub alarm-note" id="alarm-humidity_rh"></div></div>
     <div class="card"><div class="label" id="pres-label">Pressure</div>
       <div class="value"><span id="pres">----.--</span><span class="unit">hPa</span></div>
       <div class="sub" id="pres-station"></div>
-      <div class="sub" id="pres-trend"></div></div>
+      <div class="sub" id="pres-trend"></div>
+      <div class="sub alarm-note" id="alarm-pressure_msl_hpa"></div></div>
     <div class="card"><div class="label">Forecast</div>
       <div class="value-text" id="forecast">–</div>
       <div class="sub" id="forecast-note"></div></div>
@@ -165,6 +171,18 @@ function showOutlook(d) {
   $("pres-trend").textContent = TREND_ARROWS[dir] + " " + change + " hPa in 3 h, " + words;
   $("forecast").textContent = d.forecast;
   $("forecast-note").textContent = "Zambretti " + d.forecast_code + ", from pressure and tendency";
+}
+
+// FR-17.5: marks the cards of the values with an active alarm.
+const ALARM_UNITS = { temperature_c: "°C", humidity_rh: "%RH", pressure_msl_hpa: "hPa" };
+function showAlarms(list) {
+  for (const key in ALARM_UNITS) {
+    const a = (list || []).find((x) => x.value === key);
+    const note = $("alarm-" + key);
+    note.parentElement.classList.toggle("alarm", !!a);
+    note.textContent = !a ? "" : "Alarm: " + (a.side === "max" ? "above " : "below ") + a.limit.toFixed(1) + " " +
+      ALARM_UNITS[key] + " for " + fmtDuration(a.active_s) + (a.acknowledged ? " (acknowledged)" : "");
+  }
 }
 
 // FR-11.2: the pressure is shown reduced to sea level (QNH). The station
@@ -247,6 +265,7 @@ async function loadCurrent() {
     measurePeriod = d.measure_period_s;
     showStation(d);
     showAltitude(d.altitude_m);
+    showAlarms(d.alarms);
     // FR-8.9: firmware and heap, for troubleshooting without the console.
     $("system").textContent = "firmware " + d.firmware + " · heap " + d.heap_free_kb + " KB free (min " +
       d.heap_min_kb + " KB, largest block " + d.heap_largest_kb + " KB)";

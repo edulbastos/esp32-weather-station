@@ -119,6 +119,41 @@ constexpr size_t      METAR_MIN_SAMPLES  = 24;    // before the median is report
 constexpr float       METAR_WARN_HPA     = 2.0f;  // |median| above this is logged as a warning
 
 // ---------------------------------------------------------------------------
+// Local alarm (FR-17.x); the limits are set on the setup page
+// ---------------------------------------------------------------------------
+// FR-17.3: an alarm starts after this long beyond the limit, in at least this
+// many readings, and ends when the value is back inside by the margin
+constexpr int64_t     ALARM_CONFIRM_MS       = 60 * 1000;
+constexpr int         ALARM_CONFIRM_READINGS = 2;
+constexpr float       ALARM_MARGIN_TEMP_C    = 0.5f;   // degC
+constexpr float       ALARM_MARGIN_HUM_RH    = 2.0f;   // %RH
+constexpr float       ALARM_MARGIN_PRESS_HPA = 0.5f;   // hPa
+// FR-17.2: range of the limits of the sea-level pressure; those of the
+// temperature and the humidity are SENSOR_MIN_*/SENSOR_MAX_*
+constexpr float       ALARM_MIN_PRESS_HPA    = 800.0f;
+constexpr float       ALARM_MAX_PRESS_HPA    = 1100.0f;
+// FR-17.4: the affected value is shown and hidden for this long each
+constexpr uint32_t    ALARM_BLINK_MS         = 500;
+// FR-17.6: optional active buzzer, switched on via `idf.py menuconfig`. GPIO 27
+// is free on the board and has no function at start-up. For a test without a
+// buzzer, GPIO_NUM_2 makes the blue LED of the board blink instead.
+#ifdef CONFIG_WS_BUZZER
+constexpr bool        BUZZER_ENABLED         = true;
+#else
+constexpr bool        BUZZER_ENABLED         = false;
+#endif
+#ifdef CONFIG_WS_BUZZER_ACTIVE_LOW
+constexpr bool        BUZZER_ACTIVE_LOW      = true;
+#else
+constexpr bool        BUZZER_ACTIVE_LOW      = false;
+#endif
+constexpr gpio_num_t  BUZZER_PIN             = GPIO_NUM_27;
+constexpr uint32_t    BUZZER_BEEP_MS         = 150;        // a beep, and the pause after it
+constexpr uint32_t    BUZZER_BEEPS           = 3;
+constexpr uint32_t    BUZZER_REPEAT_MS       = 30 * 1000;
+constexpr int64_t     BUZZER_MAX_MS          = 10 * 60 * 1000;  // per alarm
+
+// ---------------------------------------------------------------------------
 // Provisioning (FR-12.x)
 // ---------------------------------------------------------------------------
 // FR-12.1: limits of the settings entered on the setup page (DEVICE_NAME_MAX
@@ -143,7 +178,7 @@ constexpr size_t      SETUP_AP_PASS_LEN      = 11;
 constexpr char        SETUP_AP_PASS_CHARS[]  = "23456789abcdefghijkmnpqrstuvwxyz";  // no 0 o 1 l; 32 symbols
 // FR-12.4, FR-12.5: setup page, scan and test of new settings
 constexpr size_t      SETUP_SCAN_MAX         = 20;      // networks listed
-constexpr size_t      SETUP_FORM_MAX_BYTES   = 1024;    // body of a save request
+constexpr size_t      SETUP_FORM_MAX_BYTES   = 1536;    // body of a save request
 constexpr uint32_t    SETUP_WIFI_TEST_MS     = 30000;   // connect and get an IP address
 constexpr int         SETUP_WIFI_AUTH_FAILS  = 3;       // password rejected this often -> wrong
 constexpr uint32_t    SETUP_BROKER_TEST_MS   = 10000;

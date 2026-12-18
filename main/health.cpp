@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "alarms.h"
 #include "config.h"
 #include "esp_attr.h"
 #include "esp_console.h"
@@ -542,6 +543,7 @@ int cmd_sys(int, char **)
     // FR-11.2, FR-11.4
     printf("Altitude: %d m, sea-level pressure factor %.4f\n", quality::altitude_m(), quality::msl_factor());
     metar::print_status();
+    alarms::print_status();  // FR-17.5
     if (telemetry::enabled()) {
         printf("MQTT: %s (%s), client ID \"%s\"\n", telemetry::connected() ? "connected" : "disconnected",
                telemetry::encrypted() ? "TLS" : "unencrypted", telemetry::client_id());

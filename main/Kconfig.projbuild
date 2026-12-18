@@ -57,6 +57,24 @@ menu "Weather Station"
             (and no display command was given) for this time (FR-9.2).
             Pressing the button switches it on again. 0 = never.
 
+    config WS_BUZZER
+        bool "Buzzer for the local alarm"
+        default n
+        help
+            An active buzzer module with its own transistor sounds while a
+            local alarm is not acknowledged (FR-17.6). Signal on GPIO 27
+            (BUZZER_PIN in main/config.h), supply 3.3 V. The limits of the
+            alarm are set on the setup page. Off: the pin is not touched.
+            Try it with the console command `alarm test`.
+
+    config WS_BUZZER_ACTIVE_LOW
+        bool "The buzzer sounds at low level"
+        depends on WS_BUZZER
+        default n
+        help
+            Switch on for a "low level trigger" module. With the wrong
+            choice the buzzer sounds all the time and stops for the beeps.
+
     config WS_SENSOR_SIMULATED
         bool "Simulated sensor (tests without a BME280)"
         default n

@@ -27,6 +27,7 @@
     background: var(--bg); color: var(--text); }
   .row { display: flex; gap: 8px; align-items: center; }
   .row > :first-child { flex: 1; min-width: 0; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .check { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); margin-top: 6px; }
   button { font: inherit; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line);
            background: var(--card); color: var(--text); cursor: pointer; }
@@ -102,6 +103,33 @@
       </div>
     </fieldset>
 
+    <fieldset>
+      <legend>Alarm on the station</legend>
+      <div class="field">
+        <label for="alarm_temp_min">Temperature (°C): minimum and maximum</label>
+        <div class="pair">
+          <input type="number" id="alarm_temp_min" name="alarm_temp_min" min="-40" max="85" step="0.1" placeholder="min" aria-label="Temperature (°C), minimum">
+          <input type="number" id="alarm_temp_max" name="alarm_temp_max" min="-40" max="85" step="0.1" placeholder="max" aria-label="Temperature (°C), maximum">
+        </div>
+      </div>
+      <div class="field">
+        <label for="alarm_hum_min">Humidity (%RH): minimum and maximum</label>
+        <div class="pair">
+          <input type="number" id="alarm_hum_min" name="alarm_hum_min" min="0" max="100" step="0.1" placeholder="min" aria-label="Humidity (%RH), minimum">
+          <input type="number" id="alarm_hum_max" name="alarm_hum_max" min="0" max="100" step="0.1" placeholder="max" aria-label="Humidity (%RH), maximum">
+        </div>
+      </div>
+      <div class="field">
+        <label for="alarm_press_min">Sea-level pressure (hPa): minimum and maximum</label>
+        <div class="pair">
+          <input type="number" id="alarm_press_min" name="alarm_press_min" min="800" max="1100" step="0.1" placeholder="min" aria-label="Sea-level pressure (hPa), minimum">
+          <input type="number" id="alarm_press_max" name="alarm_press_max" min="800" max="1100" step="0.1" placeholder="max" aria-label="Sea-level pressure (hPa), maximum">
+        </div>
+      </div>
+      <div class="hint" style="margin-bottom: 12px">The display blinks when a value stays beyond a limit for a minute.
+        A short press of BOOT acknowledges it. Empty = no alarm.</div>
+    </fieldset>
+
     <button type="submit" class="primary" id="save">Test and save</button>
     <div class="hint">The station first joins the network to test it; nothing is stored if that fails.
       Keep this page open. If your phone asks, stay connected to this network although it has no internet.</div>
@@ -125,6 +153,9 @@ async function loadSettings() {
   const s = await getJson("/api/settings");
   $("meta").textContent = s.device_id + " · firmware " + s.firmware + " · settings: " + s.source;
   for (const k of ["wifi_ssid", "mqtt_uri", "mqtt_username", "name", "altitude_m", "metar"]) $(k).value = s[k];
+  for (const v of ["temp", "hum", "press"]) {
+    for (const side of ["min", "max"]) { const k = "alarm_" + v + "_" + side; $(k).value = s[k] ?? ""; }
+  }
   $("wifi_hint").textContent = s.wifi_password_set ? "A password is stored; leave empty to keep it." : "";
   $("mqtt_hint").textContent = "mqtts://host:8883 is encrypted (TLS 1.2, certificate checked); mqtt://host:1883 sends everything, password included, in clear." +
     (s.mqtt_password_set ? " A password is stored; leave empty to keep it." : "");
