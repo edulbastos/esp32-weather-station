@@ -376,6 +376,34 @@ While the station has no connection to the broker, it skips its data messages (F
 *   **FR-16.6** [v3.2.0]: Every consumer that shows live values MUST handle `replayed` before a station sends it, or it shows old readings as current. For the frontend at `weather.elbastos.com.br` this is frontend v1.2.0 (frontend FR-3.12), which is installed first.
     *   **Not covered:** readings the broker confirmed but a consumer did not receive, e.g. while the frontend is stopped for longer than the broker queues messages for it (frontend FR-3.2). The station cannot see that.
 
+### 3.17 Local Alarm
+The station itself warns when a value goes beyond a limit, for whoever is near it. This is independent of the push alerts of the frontend (frontend FR-6.3), which have limits of their own.
+
+*   **FR-17.1** [PROPOSED]: The station MUST raise an alarm on its own display when the temperature, the humidity or the sea-level pressure goes beyond a configured minimum or maximum.
+    *   **Values:** calibrated (FR-11.1), as shown on the display; the pressure reduced to sea level (FR-11.2).
+    *   **Independent:** it works without Wi-Fi, clock synchronization, broker or server.
+    *   **Not covered:** no sound (the board has no buzzer), and no MQTT message or notification from the station.
+*   **FR-17.2** [PROPOSED]: The limits MUST be set on the setup page (FR-12.4) and stored with the settings (FR-12.1). Changes FR-12.1 and FR-12.4.
+    *   **Optional:** a minimum and a maximum for each of the three values, each of which may be empty. By default all are empty and no alarm is raised; there are no menuconfig values for them.
+    *   **Checks on saving:** each limit lies in the operating range of the sensor (FR-1.6; for the pressure 800 to 1100 hPa at sea level), and the minimum is below the maximum by more than twice the margin of FR-17.3. `setup show` (FR-12.6) prints the limits.
+    *   **Update:** a set stored by an earlier version MUST stay valid, with all limits empty, so the update never loses the Wi-Fi and MQTT settings.
+*   **FR-17.3** [PROPOSED]: A value that only touches or hovers at a limit MUST NOT cause a series of alarms.
+    *   **Start:** when all valid readings have been beyond the limit for 60 s, and at least two of them.
+    *   **End:** with the first valid reading back inside the limit by a margin: 0.5 °C, 2 %RH or 0.5 hPa.
+    *   **Failed or rejected reads** (FR-1.6, FR-4.x) neither start nor end an alarm.
+    *   **Restart:** the state is not kept; a value still beyond its limit raises the alarm again after 60 s.
+    *   The duration and the margins are in `main/config.h`.
+*   **FR-17.4** [PROPOSED]: The display MUST draw attention to an alarm until it is acknowledged or ends. Changes FR-9.1 and FR-9.2.
+    *   **Display:** it switches on when an alarm starts and does not switch itself off (FR-9.2) while an alarm is not acknowledged. The affected value blinks once per second; its label and the other values stay steady.
+    *   **Acknowledge:** a short press of BOOT acknowledges all active alarms instead of switching the display off. The values stop blinking and are marked with `!` until the alarm ends; the button and the switch-off time then work as usual, counted from the press. `display off` acknowledges as well and switches the display off.
+    *   **New alarm:** another limit crossed, or the same one after its alarm has ended, blinks again.
+    *   **End without acknowledgment:** the blinking stops, and the switch-off time counts from the end of the alarm.
+    *   **Setup mode:** the setup screen (FR-12.3) has priority and alarms are not shown. Holding BOOT for 5 s still enters setup mode (FR-12.2).
+*   **FR-17.5** [PROPOSED]: Alarms MUST be visible for diagnosis. Changes FR-8.2, FR-8.3 and NFR-2.4.
+    *   **Web page:** the card of the affected value is marked, with the limit and how long the alarm has lasted. The page stays read-only (FR-8.1), so it cannot acknowledge.
+    *   **`/api/current`:** an array `alarms`, empty without an alarm, e.g. `[{"value":"temperature_c","side":"max","limit":35.0,"active_s":420,"acknowledged":false}]`.
+    *   **Log:** start (with value and limit), acknowledgment and end (with the duration). `sys` shows the limits and the active alarms.
+
 ## 4. Non-Functional Requirements
 
 ### 4.1 Performance
