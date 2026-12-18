@@ -19,6 +19,8 @@ The project is built with ESP-IDF (v6.1) and uses FreeRTOS to run sensor measure
 *   `CMakeLists.txt`: ESP-IDF project file; sets the firmware version (`PROJECT_VER`) from the latest station tag (`git describe --tags --match 'v[0-9]*' --dirty`), not from a `frontend-v*` tag.
 *   `sdkconfig.defaults`: Default configuration (target `esp32`, console at 115200 baud, custom partition table, TCP send buffer of 8 MSS, `SO_LINGER` to reset a failed web connection, 6 TCP retransmissions, fallback DNS server, Wi-Fi A-MPDU aggregation off when sending, mbedTLS with TLS 1.2 only and the certificate bundle for MQTT over TLS). It only applies to settings missing from the local `sdkconfig`; a changed default has to be set in an existing `sdkconfig` too (`idf.py menuconfig`).
 *   `partitions.csv`: Flash layout (8 MB): `nvs`, `phy_init`, app `factory` (2 MB) and the `history` data partition (5 MB).
+*   `README.md`: Short entry page for users (features, hardware, flashing, setup, daily use, configuration table). Details belong in `docs/`, not there; keep paragraphs short and prefer tables.
+*   `docs/`: User documentation by subject: `mqtt.md` (topics, fields, TLS, replay), `measurements.md` (valid range, altitude, calibration, METAR, tendency, forecast), `history.md` (CSV, `log`, HTTP addresses), `troubleshooting.md` (symptoms, recovery, diagnostic commands), `development.md` (tasks, source files, simulated sensor), `updating.md` (steps before installing a new version).
 *   `images/`: Photos shown in `README.md` (the station, the web page).
 *   `main/config.h`: Central configuration (I2C pins and addresses, display size, valid sensor range, calibration limits, setup mode and settings limits, setup QR code, pressure tendency limits, METAR check parameters, task watchdog, task periods, stack sizes and priorities).
 *   `main/bme280.h`, `main/bme280.cpp`: BME280 driver with the Bosch datasheet compensation formulas; a sample outside the operating range of the chip (`SENSOR_MIN_*`/`SENSOR_MAX_*`) is rejected as a failed read (FR-1.6).
@@ -122,7 +124,7 @@ The web frontend (`weather.elbastos.com.br`, fed by the MQTT messages, code in `
     *   Add a row to the Revision History.
     *   Update the affected sections (architecture, interfaces).
     *   Remove items from section 7 that are now implemented.
-5.  Update `CLAUDE.md` and `README.md` if the structure or usage changed.
+5.  Update `CLAUDE.md`, `README.md` and `docs/` if the structure or usage changed.
 6.  Run `idf.py build` (station) or the `pytest` tests in `frontend/` (frontend) and fix any errors.
 7.  Stop and report what changed. Do not commit yet; the user tests on the board (or the server) first.
 8.  After the user approves:
