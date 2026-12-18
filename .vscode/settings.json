@@ -1,4 +1,13 @@
 {
+    "python.terminal.activateEnvironment": false,
     "idf.currentSetup": "/home/elbastos/.espressif/v6.1/esp-idf",
-    "idf.port": "/dev/ttyUSB0"
+    "idf.port": "/dev/ttyUSB0",
+
+    "terminal.integrated.profiles.linux": {
+        "ESP-IDF 6.1": {
+            "path": "bash",
+            "args": ["-c", "source ~/.espressif/tools/activate_idf_v6.1.sh && exec bash"]
+        }
+    },
+    "terminal.integrated.defaultProfile.linux": "ESP-IDF 6.1"
 }
