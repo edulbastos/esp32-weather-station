@@ -47,6 +47,20 @@ def test_static_links_carry_the_version(client):
     assert client.get(f"/static/style.css?v={__version__}").status_code == 200
 
 
+def test_forecast_icons_cover_every_letter():
+    # FR-4.10: the groups of common.js hold each Zambretti letter A to Z exactly once.
+    import re
+    from pathlib import Path
+
+    js = (Path(__file__).parent.parent / "weather_frontend" / "static" / "common.js").read_text()
+    table = re.search(r"FORECAST_GROUPS = \{(.*?)\};", js, re.S).group(1)
+    groups = dict(re.findall(r'"?([a-z-]+)"?: "([A-Z]+)"', table))
+    assert set(groups) == {"sunny", "partly-cloudy", "showers", "cloudy", "rain", "storm"}
+    letters = "".join(groups.values())
+    assert sorted(letters) == [chr(c) for c in range(ord("A"), ord("Z") + 1)]
+    assert set(groups["rain"]) >= set("OV") and groups["storm"] == "YZ"
+
+
 def test_login_and_logout(client):
     r = login(client)
     assert r.status_code == 303 and r.headers["location"] == "/station/" + DEV

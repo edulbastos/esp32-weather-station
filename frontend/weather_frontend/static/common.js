@@ -60,6 +60,66 @@ const WS = (() => {
     return r && r.pressure_trend ? ARROWS[r.pressure_trend.split("_")[0]] || "" : "";
   }
 
+  // FR-4.10: weather icon from the Zambretti letter (station FR-13.2), never from
+  // the text. Every letter A to Z has a group; V never occurs but is covered.
+  const FORECAST_GROUPS = {
+    sunny: "ABC", "partly-cloudy": "DFJ", showers: "EGHIKN",
+    cloudy: "LMQT", rain: "OPRSUVWX", storm: "YZ",
+  };
+  const FORECAST_ICON = {};
+  for (const [group, letters] of Object.entries(FORECAST_GROUPS)) {
+    for (const c of letters) FORECAST_ICON[c] = group;
+  }
+  // Drawings on a 48 x 48 grid, built from constants only (NFR-3.2). Colors come
+  // from the classes in style.css: no inline style under the CSP (FR-4.8).
+  const CLOUD = "M12 34H36A6 6 0 0 0 36 22A9 9 0 0 0 18.5 20.5A7 7 0 0 0 12 34Z";
+  function sun(cx, cy, r) {
+    let rays = "";
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
+      const p = (k) => (cx + c * k).toFixed(1) + " " + (cy + s * k).toFixed(1);
+      rays += "M" + p(r + 3) + "L" + p(r + 6.5);
+    }
+    return `<circle class="wx-sun" cx="${cx}" cy="${cy}" r="${r}"/><path class="wx-ray" d="${rays}"/>`;
+  }
+  function cloud(dx, dy, cls = "wx-cloud") {
+    return `<path class="${cls}" transform="translate(${dx} ${dy})" d="${CLOUD}"/>`;
+  }
+  function drops(list) {
+    return `<path class="wx-drop" d="${list.map(([x, y]) => `M${x} ${y}l-2 5`).join("")}"/>`;
+  }
+  const FORECAST_SVG = {
+    sunny: sun(24, 24, 8),
+    "partly-cloudy": sun(17, 16, 6) + cloud(3, 6),
+    showers: sun(15, 13, 5) + cloud(3, 0) + drops([[22, 38], [30, 38]]),
+    cloudy: cloud(6, -9) + cloud(-3, 3),
+    rain: cloud(0, -6) + drops([[16, 33], [24, 33], [32, 33], [20, 40], [28, 40]]),
+    storm: cloud(0, -8, "wx-cloud wx-dark") + '<path class="wx-bolt" d="M25 25L19 35H24L21 44L30 32H25L28 25Z"/>' +
+      drops([[15, 31], [35, 31]]),
+  };
+  function forecastIcon(code, text, cls) {
+    const group = typeof code === "string" && code.length === 1 ? FORECAST_ICON[code.toUpperCase()] : null;
+    if (!group) return null;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 48 48");
+    svg.setAttribute("class", "wx-icon wx-" + group + (cls ? " " + cls : ""));
+    svg.setAttribute("aria-hidden", "true");
+    svg.dataset.icon = group;
+    svg.innerHTML = FORECAST_SVG[group];
+    if (text) {
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = text;  // MQTT text: only ever as text (NFR-3.2)
+      svg.prepend(title);
+    }
+    return svg;
+  }
+  // Puts the icon of the reading's forecast into a container, or empties it.
+  function setForecastIcon(node, r) {
+    if (!node) return;
+    const icon = r && r.forecast ? forecastIcon(r.forecast_code, r.forecast) : null;
+    node.replaceChildren(...(icon ? [icon] : []));
+  }
+
   // FR-4.4: online, no data, offline.
   const STATE_LABEL = { online: "online", no_data: "no data", offline: "offline" };
   function stationState(st) {
@@ -267,7 +327,8 @@ const WS = (() => {
 
   return {
     $, el, now, setServerTime, num, fmt, signed, fmtAge, fmtTime, fmtDuration, mslFactor, signal,
-    trendText, trendArrow, stationState, stateBadge, STATE_LABEL, sensorTitle, channelsOf, KNOWN,
+    trendText, trendArrow, FORECAST_ICON, forecastIcon, setForecastIcon, stationState, stateBadge, STATE_LABEL,
+    sensorTitle, channelsOf, KNOWN,
     unknownValue, calibration, api, live, keepFresh, showBanner, drawChart,
   };
 })();

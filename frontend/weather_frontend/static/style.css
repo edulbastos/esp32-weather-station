@@ -3,12 +3,14 @@
   --bg: #f5f6f8; --card: #ffffff; --inner: #f8f9fb; --text: #1b2330; --muted: #677085; --line: #e3e6eb;
   --temp: #d9480f; --hum: #1c6dc9; --pres: #2b8a3e;
   --ok: #2b8a3e; --warn: #e67700; --off: #8b95a7;
+  --sun: #e8a10b; --rain: #1c6dc9; --bolt: #f5c400;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #11151b; --card: #1a2029; --inner: #151a22; --text: #e6e9ee; --muted: #8b95a7; --line: #2a323e;
     --temp: #ff8c5a; --hum: #62adff; --pres: #5fd07a;
     --ok: #5fd07a; --warn: #ffb347; --off: #6b7487;
+    --sun: #ffc53d; --rain: #62adff; --bolt: #ffe066;
   }
 }
 * { box-sizing: border-box; }
@@ -41,6 +43,22 @@ a { color: var(--hum); }
 .unit { font-size: 15px; font-weight: 400; color: var(--muted); margin-left: 4px; }
 .sub { color: var(--muted); font-size: 13px; min-height: 1.45em; }
 .value-text { font-size: 20px; font-weight: 600; line-height: 1.25; margin: 8px 0 4px; min-height: 1.25em; }
+
+/* Weather icon of the forecast (FR-4.10): lines in the text color, sun amber,
+   drops blue, lightning yellow. */
+.forecast-row { display: flex; align-items: center; gap: 10px; }
+.forecast-row .value-text { flex: 1 1 auto; min-width: 0; }
+.forecast-icon { flex: none; display: flex; }
+.forecast-icon:empty { display: none; }
+.forecast-icon .wx-icon { width: 40px; height: 40px; }
+.wx-icon { flex: none; overflow: visible; stroke-linecap: round; stroke-linejoin: round; }
+.wx-sun { fill: var(--sun); stroke: var(--sun); stroke-width: 2; }
+.wx-ray { fill: none; stroke: var(--sun); stroke-width: 2.5; }
+.wx-cloud { fill: var(--card); stroke: currentColor; stroke-width: 2.5; }
+.forecast-line .wx-cloud { fill: var(--inner); }
+.wx-cloud.wx-dark { fill: var(--off); }
+.wx-drop { fill: none; stroke: var(--rain); stroke-width: 2.5; }
+.wx-bolt { fill: var(--bolt); stroke: currentColor; stroke-width: 1.5; }
 
 /* Charts. */
 .charts { display: grid; gap: 12px; }
@@ -110,7 +128,8 @@ footer { margin-top: 16px; font-size: 13px; color: var(--muted); }
 .mini .sub { width: 0; min-width: 100%; }
 .mini-value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mini .unit { font-size: 13px; }
-.forecast-line { margin-top: 6px; font-weight: 600; }
+.forecast-line { margin-top: 6px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.forecast-line .wx-icon { width: 1.4em; height: 1.4em; }
 .empty { color: var(--muted); margin-top: 24px; }
 
 /* Login (FR-2.2). */

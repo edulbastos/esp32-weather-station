@@ -110,7 +110,14 @@
       }
     }
     box.append(title, values);
-    if (hasPressure && r && r.forecast) box.append(el("div", "forecast-line", r.forecast));
+    if (hasPressure && r && r.forecast) {
+      // FR-4.10: the line starts with the weather icon.
+      const line = el("div", "forecast-line");
+      const icon = WS.forecastIcon(r.forecast_code, r.forecast);
+      if (icon) line.append(icon);
+      line.append(el("span", null, r.forecast));
+      box.append(line);
+    }
     if (!r) box.append(el("div", "sub", "no reading yet"));
     return box;
   }

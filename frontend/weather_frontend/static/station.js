@@ -243,9 +243,14 @@
           sub(c, "pres-trend");
           cards.append(c);
           const f = el("div", "card");
+          // FR-4.10: icon to the left of the text.
+          const row = el("div", "forecast-row");
+          const icon = el("span", "forecast-icon");
+          icon.dataset.role = "forecast-icon";
           const ft = el("div", "value-text", "–");
           ft.dataset.role = "forecast";
-          f.append(el("div", "label", "Forecast"), ft);
+          row.append(icon, ft);
+          f.append(el("div", "label", "Forecast"), row);
           sub(f, "forecast-note");
           cards.append(f);
         } else {
@@ -317,7 +322,8 @@
     setText(role(sec, "chart-label-pressure"), alt ? "Pressure, sea level (hPa)" : "Pressure (hPa)");
     setText(role(sec, "pres-station"), alt && WS.num(r.pressure_hpa) ? "station " + WS.fmt(r.pressure_hpa, 2) + " hPa" : "");
     setText(role(sec, "pres-trend"), WS.trendText(r));
-    // Station FR-13.2.
+    // Station FR-13.2, with the icon of FR-4.10.
+    WS.setForecastIcon(role(sec, "forecast-icon"), r);
     if (r.forecast) {
       setText(role(sec, "forecast"), r.forecast);
       setText(role(sec, "forecast-note"), "Zambretti " + r.forecast_code + ", from pressure and tendency");
