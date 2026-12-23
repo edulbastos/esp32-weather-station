@@ -5,7 +5,7 @@ An ESP32 weather station that measures **temperature**, **humidity** and **air p
 <p align="center">
   <img src="images/station.jpeg" alt="The weather station: ideaspark ESP32 board with the BME280 wired to it, the OLED showing date, time, Wi-Fi signal, temperature, humidity and pressure" width="250" height="480">
   &nbsp;&nbsp;
-  <img src="images/frontend.png" alt="The station page of the web frontend in a desktop browser: status, Wi-Fi signal, the current temperature, humidity and sea-level pressure with tendency, the forecast with its weather icon, and the last-hour temperature, humidity and pressure charts" width="483" height="480">
+  <img src="images/frontend.png" alt="The station page of the web frontend in a desktop browser: status, Wi-Fi signal, the current temperature, humidity and sea-level pressure with tendency, each with the icon of its quantity, the forecast with its weather icon, and the last-hour temperature, humidity and pressure charts" width="483" height="480">
 </p>
 <p align="center"><em>The station with the BME280 wired to the board (left) and its readings in the <a href="frontend/README.md">web frontend</a>, last-hour view (right).</em></p>
 
