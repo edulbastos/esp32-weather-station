@@ -8,11 +8,12 @@
   const PERIODS = [1, 24, 168];
   const LONG = { 720: "30d", 8760: "1y" };  // FR-5.5: loaded only when chosen
   const LONG_REFRESH_MS = 10 * 60 * 1000;   // FR-5.7
+  const HOUR_EXTREMES_MS = 5 * 60 * 1000;   // FR-5.10: the 1-hour extremes lag the period by at most this
   // The three charts of a sensor: channel, payload field, series class, finest axis step (10^-digits), unit.
   const CHARTS = [
-    { channel: "temperature", label: "Temperature (°C)", series: "s0", digits: 1, unit: "°C" },
-    { channel: "humidity", label: "Humidity (%RH)", series: "s1", digits: 0, unit: "%RH" },
-    { channel: "pressure", label: "Pressure (hPa)", series: "s2", digits: 1, unit: "hPa" },
+    { channel: "temperature", label: "Temperature (°C)", series: "s0", digits: 1, unit: "°C", field: "temperature_c" },
+    { channel: "humidity", label: "Humidity (%RH)", series: "s1", digits: 0, unit: "%RH", field: "humidity_rh" },
+    { channel: "pressure", label: "Pressure (hPa)", series: "s2", digits: 1, unit: "hPa", field: "pressure_msl_hpa" },
   ];
 
   let station = null;
@@ -104,7 +105,7 @@
         t: x[0], v: [x[1], x[2], x[3]], n: 0,
         range: x.length > 4 ? [[x[4], x[5]], [x[6], x[7]], [x[8], x[9]]] : null,  // FR-5.6
       }));
-      sensors[s.key] = { points: pts, lastAdded: pts.length ? pts[pts.length - 1].t : 0 };
+      sensors[s.key] = { points: pts, lastAdded: pts.length ? pts[pts.length - 1].t : 0, extremes: s.extremes || {} };
     }
     data[p.hours] = {
       loadedAt: Date.now(),
@@ -113,8 +114,8 @@
       gap: 3 * Math.max(p.bucket_s, p.publish_period_s),  // longer pauses break the line
       info: !p.available ? "no stored readings in this period"
         : "each point is the average of " + WS.fmtDuration(p.bucket_s) +
-          (LONG[p.hours] ? ", the band its lowest and highest reading" : "") + "; readings every " +
-          WS.fmtDuration(p.publish_period_s),
+          (LONG[p.hours] ? ", the band its lowest and highest reading" : "") +
+          "; min and max of the readings every " + WS.fmtDuration(p.publish_period_s),  // FR-5.10
       sensors,
     };
   }
@@ -134,9 +135,16 @@
     for (const h of PERIODS) {
       const c = data[h];
       if (!c) continue;
-      const s = c.sensors[key] || (c.sensors[key] = { points: [], lastAdded: 0 });
+      const s = c.sensors[key] || (c.sensors[key] = { points: [], lastAdded: 0, extremes: {} });
       if (t <= s.lastAdded) continue;
       s.lastAdded = t;
+      // FR-5.10: a reading beyond an extreme replaces it; on a tie the latest one counts.
+      CHARTS.forEach((ch, i) => {
+        if (!WS.num(v[i])) return;
+        const e = s.extremes[ch.field] || (s.extremes[ch.field] = {});
+        if (!WS.num(e.min) || v[i] <= e.min) { e.min = v[i]; e.min_time = t; }
+        if (!WS.num(e.max) || v[i] >= e.max) { e.max = v[i]; e.max_time = t; }
+      });
       const pts = s.points, last = pts[pts.length - 1];
       if (last && last.n > 0 && t - last.start < c.bucket) {
         last.v = last.v.map((x, i) => (x * last.n + v[i]) / (last.n + 1));
@@ -310,12 +318,17 @@
           const card = el("div", "card chart");
           const label = el("div", "label", c.label);
           label.dataset.role = "chart-label-" + c.channel;
+          // FR-5.10: lowest and highest reading of the period, right of the title.
+          const title = el("div", "chart-title");
+          const ext = el("div", "extremes");
+          ext.id = "ext-" + g.key + "-" + c.channel;
+          title.append(label, ext);
           const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
           svg.id = "chart-" + g.key + "-" + c.channel;
           svg.addEventListener("pointermove", moveCursor);
           svg.addEventListener("pointerdown", moveCursor);
           svg.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hideCursor(); });
-          card.append(label, svg);
+          card.append(title, svg);
           box.append(card);
         });
         sec.append(head, box);
@@ -474,9 +487,35 @@
         if (!svg) return;
         const pts = s.points.filter((p) => WS.num(p.v[i])).map((p) => (p.range ? [p.t, p.v[i], ...p.range[i]] : [p.t, p.v[i]]));
         scales[svg.id] = WS.drawChart(svg, pts, c.series, c.digits, chart.gap);
+        drawExtremes($("ext-" + g.key + "-" + c.channel), s.extremes && s.extremes[c.field], c.unit);
       });
     }
     drawCursor();
+  }
+
+  // FR-5.10: "min 25.40 °C 13:07 · max 27.48 °C 13:30", the full time as tooltip.
+  function drawExtremes(node, e, unit) {
+    if (!node) return;
+    const part = (kind) => {
+      const span = el("span", "extreme");
+      const v = e && e[kind], t = e && e[kind + "_time"];
+      if (!WS.num(v)) {
+        span.textContent = kind + " –";
+        return span;
+      }
+      span.append(kind + " ", el("b", null, WS.fmt(v, 2)), " " + unit + " " + fmtExtremeTime(t));
+      span.title = WS.fmtTime(t);
+      return span;
+    };
+    node.replaceChildren(part("min"), " · ", part("max"));
+  }
+
+  function fmtExtremeTime(t) {
+    const date = new Date(t * 1000);
+    if (hours === 8760) return date.toLocaleDateString([], { day: "2-digit", month: "2-digit", year: "numeric" });
+    const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    if (hours <= 24) return time;
+    return date.toLocaleDateString([], { day: "2-digit", month: "2-digit" }) + " " + time;
   }
 
   function showLoading() {
@@ -627,6 +666,10 @@
   });
   WS.keepFresh(reloadAll);
   setInterval(() => { if (station) { renderHeader(); renderSystem(); } }, 5000);
+  // FR-5.10: while 1 hour is chosen, its extremes follow the sliding period.
+  setInterval(() => {
+    if (hours === 1 && data[1] && Date.now() - data[1].loadedAt >= HOUR_EXTREMES_MS && !document.hidden) loadCharts();
+  }, 30000);
   selectRange(hours);
   reloadAll();
 })();

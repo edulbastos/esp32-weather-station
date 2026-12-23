@@ -345,7 +345,13 @@ def chart_period(conn: sqlite3.Connection, station: dict, hours: int, points: in
              **{f"id{i}": sid for i, sid in enumerate(ids)}},
         ).fetchall()
         records = [[round(r[1]), *(_round(v, 2) for v in tuple(r)[2:])] for r in rows]
-        sensors.append({"key": g["key"], "sensor_id": g["sensor_id"], "index": g["index"], "records": records})
+        where = {"device": station["device_id"], "factor": factor, **{f"id{i}": sid for i, sid in enumerate(ids)}}
+        if extremes:
+            found = _extremes_from_buckets(conn, rows, values, marks, where, offset, bucket)
+        else:
+            found = _extremes(conn, values, marks, {**where, "start": now - hours * 3600, "end": now + 1})
+        sensors.append({"key": g["key"], "sensor_id": g["sensor_id"], "index": g["index"], "records": records,
+                        "extremes": found})
     return {
         "hours": hours,
         "points": points,
@@ -355,6 +361,53 @@ def chart_period(conn: sqlite3.Connection, station: dict, hours: int, points: in
         "available": any(s["records"] for s in sensors),
         "sensors": sensors,
     }
+
+
+# FR-5.10: the channels of the extremes, in the order of the chart values.
+EXTREME_CHANNELS = ("temperature_c", "humidity_rh", "pressure_msl_hpa")
+
+
+def _extreme(conn, expr: str, marks: str, where: dict, lowest: bool):
+    """The lowest or highest reading of `expr` in [start, end) and its time; the latest on a tie."""
+    row = conn.execute(
+        f"SELECT {expr} AS v, time FROM readings WHERE device_id = :device AND sensor_id IN ({marks}) "
+        f"AND time >= :start AND time < :end AND v IS NOT NULL "
+        f"ORDER BY v {'ASC' if lowest else 'DESC'}, time DESC LIMIT 1",
+        where,
+    ).fetchone()
+    return (row[0], row[1]) if row else None
+
+
+def _put(found: dict, channel: str, kind: str, hit) -> None:
+    if hit:
+        found.setdefault(channel, {})[kind] = round(hit[0], 2)
+        found[channel][kind + "_time"] = hit[1]
+
+
+def _extremes(conn, values, marks: str, where: dict) -> dict:
+    """FR-5.10: lowest and highest reading per channel from the readings of the period."""
+    found: dict = {}
+    for channel, expr in zip(EXTREME_CHANNELS, values):
+        _put(found, channel, "min", _extreme(conn, expr, marks, where, True))
+        _put(found, channel, "max", _extreme(conn, expr, marks, where, False))
+    return found
+
+
+def _extremes_from_buckets(conn, rows, values, marks: str, where: dict, offset: int, bucket: int) -> dict:
+    """FR-5.10 for 30 days and 1 year: the bucket extremes (FR-5.6) give the value, and only the
+    latest bucket holding it is read again for its time, so the whole period is not scanned twice."""
+    found: dict = {}
+    for n, (channel, expr) in enumerate(zip(EXTREME_CHANNELS, values)):
+        for kind, col in (("min", 5 + 2 * n), ("max", 6 + 2 * n)):
+            candidates = [(r[col], r[0]) for r in rows if r[col] is not None]
+            if not candidates:
+                continue
+            best = min(v for v, _ in candidates) if kind == "min" else max(v for v, _ in candidates)
+            b = max(b for v, b in candidates if v == best)
+            start = b * bucket - offset
+            _put(found, channel, kind, _extreme(conn, expr, marks, {**where, "start": start, "end": start + bucket},
+                                                 kind == "min"))
+    return found
 
 
 def _round(value, digits):

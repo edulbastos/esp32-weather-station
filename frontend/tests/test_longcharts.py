@@ -94,3 +94,33 @@ def test_time_zone_checked(tmp_path):
         load(str(path))
     path.write_text('time_zone = "UTC"')
     assert load(str(path)).time_zone == "UTC"
+
+
+def test_extremes_of_long_periods(conn, ing, filled):
+    # FR-5.10: from the bucket extremes, with the time of the reading; the latest on a tie.
+    ing.handle(TOPIC + "data", data_msg(t=MIDNIGHT - DAY + 600, temperature_c=30.0), False, MIDNIGHT - DAY + 600)
+    for period in ("1y", "30d"):
+        ext = chart(conn, period, MIDNIGHT + 7200)["sensors"][0]["extremes"]
+        assert ext["temperature_c"] == {"min": 1.0, "min_time": MIDNIGHT - DAY - 1,
+                                        "max": 30.0, "max_time": MIDNIGHT - 1}
+        assert ext["pressure_msl_hpa"]["min"] == 1012.95
+
+
+def test_extremes_of_short_periods(conn, ing, filled):
+    # FR-5.10: from the readings, not the averaged points; only the last `hours`.
+    now = MIDNIGHT + 7200
+    for t, temp in ((now - 3700, -9.0), (now - 600, 40.0), (now - 300, 12.0)):
+        ing.handle(TOPIC + "data", data_msg(t=t, temperature_c=temp, pressure_msl_hpa=None), False, t)
+    st = db.get_station(conn, DEV)
+    ext = db.chart_period(conn, st, 1, 60, now)["sensors"][0]["extremes"]
+    # 7.0 at exactly one hour ago is inside, -9.0 before it is not.
+    assert ext["temperature_c"] == {"min": 7.0, "min_time": now - 3600, "max": 40.0, "max_time": now - 600}
+    # Readings without pressure_msl_hpa are reduced with the altitude, as in the chart (FR-5.2).
+    assert 1000 < ext["pressure_msl_hpa"]["min"] < 1030
+    ext = db.chart_period(conn, st, 168, 84, now)["sensors"][0]["extremes"]
+    assert ext["temperature_c"]["min"] == -9.0 and ext["temperature_c"]["max"] == 40.0
+
+
+def test_no_extremes_without_readings(conn, filled):
+    ext = db.chart_period(conn, db.get_station(conn, DEV), 1, 60, MIDNIGHT + 30 * DAY)["sensors"][0]["extremes"]
+    assert ext == {}
