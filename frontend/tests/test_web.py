@@ -61,6 +61,18 @@ def test_forecast_icons_cover_every_letter():
     assert set(groups["rain"]) >= set("OV") and groups["storm"] == "YZ"
 
 
+def test_quantity_icons_only_on_the_station_page():
+    # FR-4.11: temperature, humidity and pressure icons in the station page cards only.
+    import re
+    from pathlib import Path
+
+    static = Path(__file__).parent.parent / "weather_frontend" / "static"
+    table = re.search(r"QUANTITY_ICONS = \{(.*?)\n  \};", (static / "station.js").read_text(), re.S).group(1)
+    assert set(re.findall(r"^    (\w+): ", table, re.M)) == {"temp", "hum", "pres"}
+    assert "QUANTITY_ICONS" not in (static / "overview.js").read_text()
+    assert "qty-icon" not in (static / "overview.js").read_text()
+
+
 def test_login_and_logout(client):
     r = login(client)
     assert r.status_code == 303 and r.headers["location"] == "/station/" + DEV

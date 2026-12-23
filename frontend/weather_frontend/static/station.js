@@ -197,15 +197,42 @@
     document.querySelector("main").classList.toggle("greyed", state !== "online");
   }
 
+  // FR-4.11: an icon per quantity in the label line of its card, in the color of
+  // its chart series; fixed drawings on a 24 x 24 grid, built from constants only.
+  const QUANTITY_ICONS = {
+    temp: '<path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0Z"/><path d="M12 9v7"/>' +
+      '<circle class="qi-fill" cx="12" cy="18" r="1.8"/>',
+    hum: '<path d="M12 3.5C9.5 7 6.5 10.5 6.5 14.5a5.5 5.5 0 0 0 11 0C17.5 10.5 14.5 7 12 3.5Z"/>' +
+      '<path d="M9.5 15a2.5 2.5 0 0 0 2 2.4"/>',
+    pres: '<path d="M5.1 18.5A8.5 8.5 0 1 1 18.9 18.5"/><path d="M12 6.5v1.5M6.5 12H8M16 12h1.5M8.1 8.1l1 1M15.9 8.1l-1 1"/>' +
+      '<path d="M12 14l3.2-4.2"/><circle class="qi-fill" cx="12" cy="14" r="1.6"/>',
+  };
+  function quantityIcon(idBase) {
+    if (!QUANTITY_ICONS[idBase]) return null;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "qty-icon qi-" + idBase);
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = QUANTITY_ICONS[idBase];
+    return svg;
+  }
+
   function valueCard(label, unit, idBase) {
     const card = el("div", "card");
     const lab = el("div", "label", label);
     lab.dataset.role = idBase + "-label";
+    const icon = quantityIcon(idBase);
+    let head = lab;
+    if (icon) {
+      // The label text is replaced on updates (pres-label), so the icon sits beside it.
+      head = el("div", "card-head");
+      head.append(lab, icon);
+    }
     const value = el("div", "value");
     const span = el("span", null, "--.--");
     span.dataset.role = idBase;
     value.append(span, el("span", "unit", unit));
-    card.append(lab, value);
+    card.append(head, value);
     return card;
   }
 

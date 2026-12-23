@@ -1,6 +1,6 @@
 # Functional Specification: Weather Station Frontend
 
-**Version:** 1.4.0
+**Version:** 1.5.0
 
 ## Document Control
 
@@ -20,6 +20,7 @@
 | 1.2.0   | 2026-12-17 | Alerts as push notifications to a phone over ntfy: a station not online for 10 minutes, the broker not reachable, or a value beyond a configured limit, each reported once at its start and once at its end, also across restarts; off until `[alerts]` is configured (FR-6.1 to FR-6.7), with the command `alert test`. Readings a station replays after a connection loss (station FR-16.3) are stored but never shown or judged as current (FR-3.12; FR-3.4, FR-4.3 changed). Database schema 3 (tables `alerts`, `alert_messages`). Installed before any station replays readings (station FR-16.6). |
 | 1.3.0   | 2026-12-17 | Station page: the chart periods 30 days (points of 6 hours) and 1 year (points of a day), with a band from the lowest to the highest reading of each point; loaded only when chosen, kept by the backend for 10 minutes (FR-5.5 to FR-5.9; FR-4.2, FR-5.2, NFR-1.1 changed). New settings `time_zone` and `long_chart_cache_s`, both with defaults. The database schema is unchanged. |
 | 1.4.0   | 2026-12-23 | Overview and station page: a weather icon next to the forecast, from the Zambretti letter in six groups (sunny, partly cloudy, showers, cloudy, rain, storm), drawn as inline SVG in the colors of the theme (FR-4.10; FR-4.1, FR-4.2 changed). The page built into the station keeps its text-only card. No change of the backend or the database. |
+| 1.5.0   | 2026-12-23 | Station page: the Temperature, Humidity and Pressure cards show an icon for their quantity (thermometer, drop, barometer dial) at the right of the label line, in the color of their chart line (FR-4.11; FR-4.2 changed). The overview and the page built into the station keep their cards without these icons. No change of the backend or the database. |
 
 ### Requirement Markers
 *   **`[PROPOSED]`**: The requirement is new and not implemented yet.
@@ -136,7 +137,7 @@ The layout has two levels: the **overview** (`/`) with one card per station, and
 
     *   **Station card:** the name (or the device identifier when there is none) as a link to the station page; the status (FR-4.4); the device identifier; the RSSI of the latest reading (`rssi_dbm`, with the signal bars of station FR-5.7 derived from it); the age of the latest reading (`12 s ago`).
     *   **Sensor card**, one per sensor position of the station, in the order of `index`: the sensor identifier, and one value per channel of the sensor as listed in the `info` message (`channels`: identifier, unit, resolution). For the BME280 channels this is the temperature; the humidity with the dew point below it; the sea-level pressure with the tendency arrow and text below it (station FR-13.1); and the forecast text (station FR-13.2) on a line of its own. A channel the frontend does not know is shown with its identifier, value and unit as received, so a new sensor type needs no change of the layout.
-*   **FR-4.2** [v1.0.0, CHANGED v1.0.3, CHANGED v1.0.5, CHANGED v1.1.0, CHANGED v1.3.0, CHANGED v1.4.0]: [v1.4.0] The Forecast card shows a weather icon to the left of its text, which the page of the station does not (FR-4.10). [v1.3.0] The page has two more chart periods than the page of the station, 30 days and 1 year (FR-5.5). [v1.1.0] For a station of v3.x the footer also shows the heap figures and the other health figures (FR-4.9). The **station page** MUST show the same content as the page of the station (station FR-8.2 to FR-8.9, FR-10.5, FR-11.x, FR-13.x), with these differences:
+*   **FR-4.2** [v1.0.0, CHANGED v1.0.3, CHANGED v1.0.5, CHANGED v1.1.0, CHANGED v1.3.0, CHANGED v1.4.0, CHANGED v1.5.0]: [v1.5.0] The Temperature, Humidity and Pressure cards show an icon for their quantity in the label line (FR-4.11). [v1.4.0] The Forecast card shows a weather icon to the left of its text, which the page of the station does not (FR-4.10). [v1.3.0] The page has two more chart periods than the page of the station, 30 days and 1 year (FR-5.5). [v1.1.0] For a station of v3.x the footer also shows the heap figures and the other health figures (FR-4.9). The **station page** MUST show the same content as the page of the station (station FR-8.2 to FR-8.9, FR-10.5, FR-11.x, FR-13.x), with these differences:
     *   **Header:** `Weather Station · <name>` and, on the right, the status (FR-4.4), the RSSI and the age of the latest reading, plus a link back to the overview.
     *   **One sensor card per sensor position**, each holding its value cards (as on the station: Temperature, Humidity with dew point, Pressure (sea level) with station pressure and tendency, Forecast) and below them its three charts (temperature, humidity, sea-level pressure). With a single sensor the page looks like the station page; with several, each sensor card has a heading with the sensor identifier and position (`bme280-3fa91c07 · position 0 · i2c@0x76`).
     *   **Chart periods:** 1 hour, 24 hours (default) and 7 days, chosen with buttons shared by all charts of the page and remembered by the browser, as in station FR-8.4. One cursor is shared by all charts of the page, with the behavior of station FR-8.7 (mouse and touch). [v1.0.3] The value axis has its grid lines at round values, as in station FR-8.4 since station v2.8.2; before, the lines were at thirds of the range and only their labels were rounded, so a point could lie off the line of its value. [v1.0.5] The cursor label shows two decimals, as in station FR-8.7 since station v2.8.3; with one decimal a point of 26.17 was labelled `26.2` but lay below the `26.2` line.
@@ -183,6 +184,27 @@ The layout has two levels: the **overview** (`/`) with one card per station, and
     *   **Without a forecast** (no tendency yet, `–`, station FR-13.1) there is no icon and the card keeps its current text. A live update (FR-4.3) changes the icon with the text; a station that is not online (FR-4.4) shows the icon of its last forecast, greyed with the card.
     *   **Drawing:** simple line icons drawn as inline SVG by the page scripts, from one table shared by both pages; no image files from elsewhere, no icon font, no inline style (FR-4.8, NFR-3.2). The lines use the text color of the theme; the sun is amber, the drops blue and the lightning yellow, with enough contrast in both the light and the dark theme. The icon is decorative (`aria-hidden`), since the text next to it says the same; its tooltip is the forecast text.
     *   **No day and night:** the icon shows a sun also at night. The forecast is a tendency for the next hours, not the sky of now, and the station sends no sunrise or sunset.
+*   **FR-4.11** [v1.5.0]: The value cards of the **station page** MUST show an icon for their quantity, so each card can be told apart at a glance and matched to its chart. Changes FR-4.2. The overview (FR-4.1) and the page built into the station keep their cards without these icons.
+    *   **Icons:**
+
+        | Card                     | Drawing                                  | Color                                   |
+        |--------------------------|------------------------------------------|-----------------------------------------|
+        | Temperature              | thermometer with a bulb                  | the temperature series (`--temp`)       |
+        | Humidity                 | water drop                               | the humidity series (`--hum`)           |
+        | Pressure (sea level)     | barometer dial with a needle             | the pressure series (`--pres`)          |
+
+        The color is that of the card's line in the charts (FR-4.2), so a card and its chart belong together visually. The icons are fixed drawings: the thermometer does not fill with the temperature, the needle does not follow the pressure.
+    *   **Placement:** in the label line of the card, at its right end, about 22 px high; the label stays at the left. The value, unit and sub lines keep their place and size, so the value `1013.25 hPa` still fits in the narrowest card. Mock-up (▮ ◆ ◔ stand for the three icons):
+
+        ```
+        ┌ Temperature ──────────── ▮ ┐ ┌ Humidity ─────────────── ◆ ┐ ┌ Pressure (sea level) ─── ◔ ┐
+        │ 25.78 °C                   │ │ 43.35 %RH                  │ │ 1009.20 hPa                │
+        │                            │ │ dew point 12.37 °C         │ │ station 999.07 hPa         │
+        └────────────────────────────┘ └────────────────────────────┘ └────────────────────────────┘
+        ```
+    *   **Other cards:** the Forecast card keeps the weather icon of FR-4.10 and gets no icon in its label line; a channel the frontend does not know (FR-4.1) gets no icon.
+    *   **States:** the icon is shown also while the card has no value (`--.--`), and is greyed with the card when the station is not online (FR-4.4).
+    *   **Drawing:** as in FR-4.10: simple line icons drawn as inline SVG by the page scripts, no image files, no icon font, no inline style (FR-4.8, NFR-3.2), with enough contrast in the light and the dark theme. The icon is decorative (`aria-hidden`), since the label says the same.
 
 ### 3.5 History and Charts
 *   **FR-5.1** [v1.0.0]: The backend MUST keep every reading for as long as the configuration says (`retention_days`, default 0 = forever). At the default publish interval of 60 s a sensor produces about 525,600 readings a year, some 40 MB of database with indexes. A daily job deletes readings older than the retention, when one is set.
