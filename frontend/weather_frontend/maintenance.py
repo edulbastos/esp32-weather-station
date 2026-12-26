@@ -38,7 +38,11 @@ def apply_retention(cfg: Config, now: int) -> int:
         return 0
     conn = db.open_conn(cfg.db_path)
     try:
-        return conn.execute("DELETE FROM readings WHERE time < ?", (now - cfg.retention_days * 86400,)).rowcount
+        # Sensor by sensor, so the primary key (device, sensor, time) finds the rows.
+        sensors = conn.execute("SELECT device_id, sensor_id FROM sensors").fetchall()
+        return sum(conn.execute("DELETE FROM readings WHERE device_id = ? AND sensor_id = ? AND time < ?",
+                                (s["device_id"], s["sensor_id"], now - cfg.retention_days * 86400)).rowcount
+                   for s in sensors)
     finally:
         conn.close()
 

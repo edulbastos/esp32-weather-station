@@ -166,6 +166,9 @@ def test_healthz_without_broker(client):
     assert r.status_code == 503 and r.text == "broker not connected"
     client.app.state.broadcaster.mqtt_connected = True
     assert client.get("/healthz").text == "ok"
+    client.app.state.broadcaster.storage_ok = False  # since v1.6.2
+    r = client.get("/healthz")
+    assert r.status_code == 503 and r.text == "messages not stored"
 
 
 def test_parallel_logins_are_limited(client, monkeypatch):

@@ -64,6 +64,7 @@ class Ingestor:
         self.prefix = prefix
         self.throttle_s = throttle_s
         self._last_warning: dict[tuple[str, str], float] = {}
+        self.storage_ok = True  # NFR-2.4: whether the last message to store was stored
 
     def topics(self) -> list[tuple[str, int]]:
         """FR-3.1, FR-3.10: the topics of every station, QoS 1; data also per sensor position (version 3)."""
@@ -101,11 +102,16 @@ class Ingestor:
                     events = getattr(self, "_" + kind)(device_id, payload, retained, now)
                 self.conn.execute("COMMIT")
             except BaseException:
-                self.conn.execute("ROLLBACK")
+                if self.conn.in_transaction:  # a full disk has ended it already
+                    self.conn.execute("ROLLBACK")
                 raise
         except Malformed as e:
             self._warn(device_id, str(e), topic)
             return []
+        except sqlite3.Error:  # e.g. disk full
+            self.storage_ok = False
+            raise
+        self.storage_ok = True
         return events
 
     # -- message types ------------------------------------------------------
@@ -365,6 +371,8 @@ async def run(cfg: Config, conn: sqlite3.Connection, broadcaster: Broadcaster,
                     except Exception:
                         log.exception("Message on %s could not be stored", message.topic.value)
                         continue
+                    finally:
+                        broadcaster.storage_ok = ingestor.storage_ok
                     for event in events:
                         if event["type"] == "replayed":
                             notice.reading(event["device_id"])

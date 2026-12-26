@@ -382,6 +382,8 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
             conn().execute("SELECT 1 FROM meta LIMIT 1").fetchall()
         except sqlite3.Error:
             return PlainTextResponse("database not readable", status_code=503)
+        if not broadcaster.storage_ok:
+            return PlainTextResponse("messages not stored", status_code=503)
         if not broadcaster.mqtt_connected:
             return PlainTextResponse("broker not connected", status_code=503)
         return PlainTextResponse("ok")

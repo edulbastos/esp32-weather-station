@@ -20,6 +20,7 @@ class Broadcaster:
     def __init__(self) -> None:
         self._subscribers: set[Subscriber] = set()
         self.mqtt_connected = False  # NFR-2.2, NFR-2.4
+        self.storage_ok = True  # NFR-2.4: False while messages cannot be stored
 
     def subscribe(self) -> Subscriber:
         sub = Subscriber()

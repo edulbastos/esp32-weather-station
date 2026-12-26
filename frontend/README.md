@@ -226,6 +226,15 @@ systemctl restart weather-frontend
 
 The database is kept and migrated at start when a release changes it. Compare `frontend/config.example.toml` and `frontend/weather-frontend.service` with the installed copies when the release notes mention them.
 
+**Once after updating from v1.6.1 or earlier (optional):** v1.6.2 drops an index that took about a third of the database. New readings reuse the space, but the file and its backups shrink only when the database is rewritten. This needs free disk space of about twice the database (`df -h /var/lib/weather-frontend`). The service is stopped meanwhile; the broker keeps the messages. Start v1.6.2 once before, so the index is gone:
+
+```sh
+systemctl stop weather-frontend
+sudo -u weather-frontend /opt/weather-frontend/venv/bin/python -c 'import sqlite3; sqlite3.connect("/var/lib/weather-frontend/weather.db").execute("VACUUM")'
+systemctl start weather-frontend
+ls -lh /var/lib/weather-frontend/weather.db
+```
+
 ### Troubleshooting
 
 | Symptom | Cause and fix |
@@ -234,6 +243,7 @@ The database is kept and migrated at start when a release changes it. Compare `f
 | `python3 -m venv` or `pip` fails on an old system | Python older than 3.11: use the `uv` variant of step 3. |
 | Log: `Broker 127.0.0.1:1883: ... not authorised` (or similar), retrying | The `[mqtt] password` differs from step 4, or the account is missing in `/etc/mosquitto/pwfile`. Fix, then `systemctl restart weather-frontend`. |
 | Log: `Broker 127.0.0.1:1883: ... Connection refused`, retrying | Mosquitto does not listen on `127.0.0.1`: `ss -ltnp \| grep 1883`; with `[::1]` only, set `host = "::1"`. |
+| `healthz` prints `messages not stored` | The database cannot be written, mostly a full disk: `df -h /var/lib/weather-frontend` and `journalctl -u weather-frontend -n 50`. Readings that arrive meanwhile are lost to the frontend; import them from the station's `history.csv` afterwards. |
 | `healthz` prints `broker not connected` | See the two lines above; the page still shows the stored data. |
 | nginx answers `502 Bad Gateway` | The service is not running: `systemctl status weather-frontend`, `journalctl -u weather-frontend -n 50`. |
 | Login: `Invalid user name or password` | No web user yet, or the MQTT account was used: create one in step 7; `user list` shows the existing ones. |
@@ -261,7 +271,7 @@ The database is kept and migrated at start when a release changes it. Compare `f
 | `alert test` | Sends a test notification to the topic of `[alerts]` |
 | `backup` | Writes a backup now (the service writes one every day at 03:30 and keeps 7) |
 
-`/healthz` answers `ok` while the database is readable and the broker connected, `503` with the reason otherwise; it needs no login.
+`/healthz` answers `ok` while the database is readable, received messages are stored and the broker is connected, `503` with the reason otherwise; it needs no login.
 
 ## Local test
 

@@ -56,7 +56,6 @@ CREATE TABLE IF NOT EXISTS readings (
     time_from_receipt INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (device_id, sensor_id, time)
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS readings_time ON readings (time);
 CREATE TABLE IF NOT EXISTS latest (
     device_id    TEXT NOT NULL,
     sensor_id    TEXT NOT NULL,
@@ -145,6 +144,9 @@ def migrate(conn: sqlite3.Connection) -> None:
     if version > SCHEMA_VERSION:
         raise RuntimeError(f"database schema {version} is newer than this frontend ({SCHEMA_VERSION})")
     # Versions 2 and 3 only add tables (health; alerts and alert_messages), created by SCHEMA above.
+    # The index on the time alone, used by nothing but the retention, is gone since v1.6.2. The version
+    # stays 3: the data is the same, and v1.6.1 opens the database too (it creates the index again).
+    conn.execute("DROP INDEX IF EXISTS readings_time")
     # Future migrations: `if version < 4: ...`, each in its own transaction.
     if version < SCHEMA_VERSION:
         conn.execute(

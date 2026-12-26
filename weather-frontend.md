@@ -1,6 +1,6 @@
 # Functional Specification: Weather Station Frontend
 
-**Version:** 1.6.1
+**Version:** 1.6.2
 
 ## Document Control
 
@@ -23,6 +23,7 @@
 | 1.5.0   | 2026-12-23 | Station page: the Temperature, Humidity and Pressure cards show an icon for their quantity (thermometer, drop, barometer dial) at the right of the label line, in the color of their chart line (FR-4.11; FR-4.2 changed). The overview and the page built into the station keep their cards without these icons. No change of the backend or the database. |
 | 1.6.0   | 2026-12-23 | Station page: every chart shows the lowest and the highest reading of the chosen period (1 hour to 1 year) with its time, from the stored readings, not the averaged points; updated by live readings, and every 5 minutes while 1 hour is chosen (FR-5.10; FR-4.2, FR-5.6 changed). The chart endpoints carry `extremes` per sensor (section 6.2). The database schema is unchanged. |
 | 1.6.1   | 2026-12-26 | Fixes, no new requirement. Logins sent at the same time no longer pass the limit of 5 failures together, and passwords are checked one at a time (FR-2.6 changed). A message with a number that is not finite or too large, or with text that is not valid Unicode, is malformed; one such value broke the overview for every station (FR-3.7 changed). A reading dated more than 5 minutes ahead of the server clock is malformed; it stayed the current one until that time (FR-3.4, FR-3.7 changed). The stored readings are counted only for the station page and at most once per minute, no longer for every chart (NFR-1.1 changed; new setting `history_totals_cache_s`). The database schema is unchanged. |
+| 1.6.2   | 2026-12-26 | `/healthz` also answers `503` while received messages cannot be stored, e.g. with a full disk; it answered `ok` while readings were lost (NFR-2.4 changed). The database index on the time alone is dropped at start-up: only the retention used it, which now deletes sensor by sensor, and it took about a third of the database. The file shrinks only with a `VACUUM` (`frontend/README.md`). The data and the schema version are unchanged. |
 
 ### Requirement Markers
 *   **`[PROPOSED]`**: The requirement is new and not implemented yet.
@@ -292,7 +293,7 @@ The frontend tells the administrator about a problem without anyone having to op
 *   **NFR-2.1** [v1.0.0]: The backend MUST run as a systemd service that restarts on failure, and reconnect to the broker automatically (after 1 s, doubling up to 60 s), logging each disconnection and reconnection.
 *   **NFR-2.2** [v1.0.0]: The web part MUST keep serving the stored data while the broker is unreachable; the page then shows `live data unavailable` in its header instead of the station states.
 *   **NFR-2.3** [v1.0.0]: The database MUST use SQLite in WAL mode, so page requests read while the ingestion writes; besides the readings, only sessions and logins are written. A daily online backup (`sqlite3 .backup`) to a configurable directory keeps the last 7 copies.
-*   **NFR-2.4** [v1.0.0]: `/healthz` MUST answer without authentication with `200 ok` while the database is readable and the MQTT client is connected, `503` with the reason otherwise, and reveal nothing else, for external monitoring.
+*   **NFR-2.4** [v1.0.0, CHANGED v1.6.2]: Since v1.6.2 it also answers `503`, with `messages not stored`, from the first message that could not be written to the database (e.g. disk full) until one is stored again. `/healthz` MUST answer without authentication with `200 ok` while the database is readable and the MQTT client is connected, `503` with the reason otherwise, and reveal nothing else, for external monitoring.
 
 ### 4.3 Security
 *   **NFR-3.1** [v1.0.0]: Only nginx is reachable from the internet; the backend listens on `127.0.0.1`, and the broker port of the backend account is not exposed beyond what the stations already use.
