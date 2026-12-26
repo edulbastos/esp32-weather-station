@@ -412,6 +412,48 @@ The station itself warns when a value goes beyond a limit, for whoever is near i
     *   **Silence:** acknowledging the alarm (FR-17.4) or its end stops the sound at once. The buzzer is silent at start-up, in setup mode and in error mode.
     *   **Test:** the console command `alarm test` sounds one group of beeps, also without an alarm.
 
+### 3.18 Firmware Update over the Network (OTA)
+Every update needs a USB cable at the station today. This section lets a station fetch and install a new release itself, and return to the previous one when the new one does not work. The station still accepts no connection from outside: it downloads over HTTPS, like the METAR (FR-11.4). Planned for v4.0.0, since the partition table changes.
+
+*   **FR-18.1** `[PROPOSED]`: The flash layout MUST hold two firmware images, so a new one is written while the current one runs. Changes FR-7.1, FR-7.3 and FR-10.6.
+    *   **Layout (8 MB):** `nvs` and `phy_init` keep their place, so settings, calibration and alarm limits survive. New: `otadata` (8 KB), `ota_0` and `ota_1` (2 MB each, in place of `factory`), `coredump` (64 KB, reserved for the extension of section 7, so that it needs no further USB flash), and `history` with the remaining 3,904 KB (5 MB before).
+    *   **History:** 976 sectors, 247,904 measurements with one sensor, about 5.7 months at 60 s (before: 325,120, about 7.4 months).
+    *   **Last update over USB:** a new partition table and boot loader cannot be installed over the network. The history on the board is to be regarded as lost; it is downloaded first (`/history.csv`). The station MUST start cleanly with whatever the old history left in the new partition: it is either read as valid records or erased, never a reason for an error or for wrong readings.
+    *   **Size:** the build fails when the image does not fit into its 2 MB (v3.3.1: 1.28 MB).
+*   **FR-18.2** `[PROPOSED]`: A release image MUST contain no secret and no value of one installation, since it lies on a web server and is the same for every station.
+    *   **Background:** the Wi-Fi and MQTT passwords of menuconfig are readable in the binary of a normal build.
+    *   **Build:** releases are built by a script from a committed configuration without Wi-Fi, broker, name, altitude and METAR airport. The script refuses to produce an image when one of them is set, when the simulated sensor is on (FR-15.1), or when the checkout is not exactly a release tag.
+    *   **Stored settings needed:** a station that still runs on its menuconfig values (source `menuconfig`, FR-12.1) would lose its Wi-Fi with such an image. It MUST refuse the update and say so; saving the settings once on the setup page (FR-12.4) resolves it.
+    *   **Common values:** the intervals, the display timeout and the buzzer (FR-17.6) stay build options, so the values of the release configuration hold for every station updated over the network. A station that needs others is updated over USB.
+*   **FR-18.3** `[PROPOSED]`: The station MUST install only images signed by the maintainer.
+    *   **Signature:** ECDSA with the app signing of ESP-IDF without hardware Secure Boot (`CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`), a scheme that works on every revision of the ESP32. The station checks it before it switches to the new image. No eFuse is written, and flashing over USB stays possible.
+    *   **Key:** the private key stays on the PC of the maintainer, with a backup elsewhere; it is never committed and never on the server. If it is lost, every station needs one more update over USB.
+    *   **Not covered:** someone with physical access can still replace the firmware over USB.
+*   **FR-18.4** `[PROPOSED]`: The station MUST learn about a new release from a manifest on a web server.
+    *   **Address:** base URL set in menuconfig (`CONFIG_WS_OTA_URL`, `https://` only, e.g. `https://weather.elbastos.com.br/firmware/`). Empty (default): OTA is off, with no request and no subscription. The certificate is checked with the ESP-IDF bundle, as in FR-6.8.
+    *   **Manifest** `latest.json`: `{"schema":1,"version":"v4.1.0","file":"weather_station-v4.1.0.bin","size":1277360,"sha256":"…"}`. `file` is a plain name in the same directory, never a path or another address, and redirects are not followed.
+    *   **When:** once a day at a time spread by the device identifier, and on request (FR-18.5). The check only reports a newer version; it never installs one by itself.
+*   **FR-18.5** `[PROPOSED]`: An update MUST be started on purpose, by the maintainer.
+    *   **Over MQTT:** `{"schema":3,"cmd":"update","version":"v4.1.0"}` on the new topic `weather-station/<device_id>/cmd` (QoS 1, **not** retained), to which the station subscribes on every connection. The first topic the station reads. The command carries no address, and its version has to be the one of the manifest. A retained command is ignored, so it cannot run again on every connection; so is anything malformed, unknown or longer than 256 bytes, with a warning in the log.
+    *   **On the serial console:** `ota` (state), `ota check` and `ota install`.
+    *   **Not on the web page:** it has no login and stays read-only (FR-8.1).
+    *   **Limits against misuse:** the broker has no access list, so any of its accounts could send the command. It can then only install the signed release of the manifest, only a newer one, and at most one attempt per hour is made.
+*   **FR-18.6** `[PROPOSED]`: The station MUST check an update before and while installing it, and go on with the current version on any failure.
+    *   **Before:** clock synchronized, not in setup mode, settings stored (FR-18.2), version newer than the running one by SemVer (a build after a tag, `vX.Y.Z-N-g…`, counts as `vX.Y.Z`), size within the partition, enough free memory (limit in `main/config.h`, as for the METAR).
+    *   **After the download:** size, SHA-256, project name, version in the image equal to the manifest, signature. Only then is the new image selected and the station restarted.
+    *   **Older versions** are never installed over the network; going back on purpose needs USB.
+    *   **Normal operation:** measuring, display, history, live MQTT messages and the local alarm go on during the download; the METAR request and the replay (FR-16.4) wait. `taskOta` has the lowest priority and reports to the task watchdog (NFR-2.6). A download longer than 10 minutes, or without data for 30 s, is given up; it starts over at the next attempt. The restart leaves no gap at the broker (FR-16.1).
+*   **FR-18.7** `[PROPOSED]`: A new version MUST prove itself, or the station returns to the previous one without help.
+    *   **Trial:** the first start of a new image is a trial (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). It is confirmed when the station has Wi-Fi with an IP address, a live reading was confirmed by the broker (FR-16.1), and the sensor delivers valid readings; the last is not required when the sensor had already failed before the update.
+    *   **Return:** any restart before that (crash, watchdog of NFR-2.3 or NFR-2.6, power loss), or no confirmation within 15 minutes, starts the previous version again. An outage of the broker or the internet in these minutes also leads back; the update is then simply started again.
+    *   **Stored data:** during the trial a version MUST NOT change the format of anything in NVS or in the history that the previous one could not read; such a change waits for the confirmation.
+    *   **Not retried by itself:** a version that failed its trial is installed again only by a new command.
+*   **FR-18.8** `[PROPOSED]`: The update MUST be visible. Changes FR-14.3 and NFR-2.4.
+    *   **Health message:** new object `update`, e.g. `{"state":"trial","available":"v4.1.0","last_error":null}`, with the states `idle`, `downloading`, `trial` and `failed`; the message is also sent at every change of state. As a new field it leaves `schema` at 3 (FR-14.2), and the frontend works unchanged.
+    *   **Log, `sys` and `ota`:** version found, progress, result, reason of a failure, and a return to the previous version.
+    *   **OLED:** the progress in percent while downloading, in the header line in place of the date.
+*   **FR-18.9** `[PROPOSED]`: The release workflow MUST cover OTA. The script of FR-18.2 signs the image and writes the manifest. The image is copied to the server first and the manifest last, so no station sees a manifest without its image. The web server serves the directory as static files; the frontend service is not involved (frontend FR-1.3). Before a release goes to the manifest, it is installed on one board over USB and once over the network, including one forced return to the previous version. `docs/updating.md` describes the last USB update and the later ones.
+
 ## 4. Non-Functional Requirements
 
 ### 4.1 Performance
@@ -557,6 +599,6 @@ The station itself warns when a value goes beyond a limit, for whoever is near i
 *   **Hardware RTC:** Add an RTC module (e.g. DS3231) so the time of day survives power loss without Wi-Fi (the time of day via NTP is implemented in v1.1.0).
 *   **Own CA for MQTT:** Accept a broker certificate that is self-signed or comes from a private CA, through a CA certificate entered in the settings (FR-6.8 accepts only the roots of the ESP-IDF certificate bundle).
 *   **Additional sensors:** Support a second sensor in the hardware and the drivers. The history format 2 (FR-10.6) and the identifiers (FR-10.3) already allow up to 254 sensors per station.
-*   **Firmware update over the network (OTA):** Install a new version without USB. The station downloads the image itself over HTTPS, accepts only images signed with the key of the maintainer and no older version, and returns to the previous one when the new one does not reach Wi-Fi and the broker. Needs two app partitions of 2 MB, so the history partition (FR-7.1) shrinks from 5 MB to about 3.9 MB: one last update over USB, with the loss of the history on the board. A MAJOR version.
-*   **Core dump in flash:** Keep the state of the tasks after a crash in a small partition, to be read later over USB. The start reason (NFR-2.4) only says that a crash happened. Best done together with OTA, since both change the partition table.
+*   **Firmware update over the network (OTA):** Install a new version without USB. Proposed in section 3.18 (FR-18.1 to FR-18.9), planned for v4.0.0.
+*   **Core dump in flash:** Keep the state of the tasks after a crash in a small partition, to be read later over USB. The start reason (NFR-2.4) only says that a crash happened. The partition is reserved by FR-18.1, so it can follow OTA without another change of the partition table.
 *   **Name on the local network (mDNS):** Reach the web page as `http://<device_id>.local/`, without knowing the IP address (FR-8.1 has no name resolution).
