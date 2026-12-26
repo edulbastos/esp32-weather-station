@@ -225,6 +225,8 @@ git fetch --tags && git checkout frontend-vX.Y.Z
 systemctl restart weather-frontend
 ```
 
+Check: the foot of the overview and of the station page shows the new version, `Weather frontend vX.Y.Z` (since v1.7.0).
+
 The database is kept and migrated at start when a release changes it. Compare `frontend/config.example.toml` and `frontend/weather-frontend.service` with the installed copies when the release notes mention them.
 
 **Once after updating from v1.6.1 or earlier (optional):** v1.6.2 drops an index that took about a third of the database. New readings reuse the space, but the file and its backups shrink only when the database is rewritten. This needs free disk space of about twice the database (`df -h /var/lib/weather-frontend`). The service is stopped meanwhile; the broker keeps the messages. Start v1.6.2 once before, so the index is gone:

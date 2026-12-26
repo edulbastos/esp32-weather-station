@@ -104,6 +104,7 @@ a { color: var(--hum); }
 .ranges button[aria-pressed="true"] { background: var(--hum); color: #fff; }
 
 footer { margin-top: 16px; font-size: 13px; color: var(--muted); }
+.version { margin: 24px 0 0; font-size: 12px; color: var(--muted); text-align: right; }  /* FR-4.12 */
 /* Footer: one labelled line per subject, all aligned to the left; on a phone
    the label goes above its text. */
 .facts { margin: 0; display: grid; gap: 4px; }

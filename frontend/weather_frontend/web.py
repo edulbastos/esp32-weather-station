@@ -90,6 +90,7 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
     # that keep an older copy without asking (the pages themselves are no-store).
     pages = {name: STATIC_LINK.sub(rf'\1="/static/\2?v={quote(__version__)}"',
                                    (PAGES / f"{name}.html").read_text(encoding="utf-8"))
+             .replace("{{version}}", __version__)  # FR-4.12
              for name in ("login", "overview", "station")}
 
     def conn() -> sqlite3.Connection:

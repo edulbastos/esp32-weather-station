@@ -50,6 +50,15 @@ def test_static_links_carry_the_version(client):
     assert client.get(f"/static/style.css?v={__version__}").status_code == 200
 
 
+def test_version_at_the_foot_of_the_pages(client):
+    shown = f">Weather frontend v{__version__}<"  # FR-4.12
+    assert shown not in client.get("/login").text
+    login(client)
+    for path in ("/", f"/station/{DEV}"):
+        body = client.get(path).text
+        assert shown in body and "{{" not in body
+
+
 def test_forecast_icons_cover_every_letter():
     # FR-4.10: the groups of common.js hold each Zambretti letter A to Z exactly once.
     import re
