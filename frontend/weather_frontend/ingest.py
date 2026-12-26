@@ -27,10 +27,26 @@ KINDS = ("info", "status", "data", "metar", "health")
 SCHEMA_MAX = 3  # FR-3.10: highest MQTT interface version of the station that is understood (station FR-14.2)
 MAX_INDEX = 253  # station FR-10.6: sensor positions 0 to 253
 MIN_TIME = 1_000_000_000  # earlier "time" values are not a synchronized clock
+MAX_AHEAD_S = 300  # FR-3.4: a "time" further ahead of the server clock is wrong
+MAX_NUMBER = 2**63  # beyond it a number does not fit into the database
 
 
 class Malformed(Exception):
     """A message that is dropped (FR-3.7)."""
+
+
+def _in_bounds(convert):
+    """FR-3.7: refuses NaN, Infinity and numbers too large to store, anywhere in a message."""
+    def parse(text: str):
+        value = convert(text)
+        if not -MAX_NUMBER < value < MAX_NUMBER:  # also false for NaN
+            raise ValueError("number out of bounds")
+        return value
+    return parse
+
+
+_DECODER = json.JSONDecoder(parse_int=_in_bounds(int), parse_float=_in_bounds(float),
+                            parse_constant=_in_bounds(float))
 
 
 def _number(obj: dict, key: str, required: bool = True) -> float | None:
@@ -96,9 +112,11 @@ class Ingestor:
 
     def _json(self, device_id: str, payload: bytes):
         try:
-            obj = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            raise Malformed("not JSON")
+            obj = _DECODER.decode(payload.decode("utf-8"))
+            # Half of a surrogate pair ("\ud800") passes the decoder, but no answer could carry it.
+            json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        except (ValueError, RecursionError):  # also UnicodeError
+            raise Malformed("not valid JSON")
         if isinstance(obj, dict) and "device_id" in obj and obj["device_id"] != device_id:
             raise Malformed("device_id of the payload differs from the topic")
         # FR-3.10: no "schema" is version 2; a later version than known is not guessed at.
@@ -133,6 +151,9 @@ class Ingestor:
         t = obj.get("time")
         time_from_receipt = not (isinstance(t, (int, float)) and not isinstance(t, bool) and t >= MIN_TIME)
         reading_time = now if time_from_receipt else int(t)
+        if reading_time > now + MAX_AHEAD_S:
+            # Stored, it would stay the latest reading until that time comes.
+            raise Malformed("time ahead of the server clock")
         replayed = obj.get("replayed") is True  # FR-3.12: sent later from the history of the station
         if replayed and time_from_receipt:
             raise Malformed("replayed reading without a valid time")

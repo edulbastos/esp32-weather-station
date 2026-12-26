@@ -192,3 +192,31 @@ def test_health_latest_only(ing, conn):
 def test_v2_station_has_no_health(ing, conn):
     ing.handle(TOPIC + "data", data_msg(), False, T0)
     assert db.get_station(conn, DEV)["health"] is None
+
+
+def test_numbers_that_cannot_be_shown(ing, conn):
+    # FR-3.7 since v1.6.1: one of these in a stored message broke the overview of every station.
+    good = data_msg().decode()
+    for bad in ("NaN", "Infinity", "-Infinity", "1e999", "1e300", "9" * 30):
+        for key, old in (("dew_point_c", "14.21"), ("rssi_dbm", "-67"), ("time", str(T0))):
+            text = good.replace(f'"{key}": {old}', f'"{key}": {bad}')
+            assert text != good
+            assert ing.handle(TOPIC + "data", text.encode(), False, T0) == [], (key, bad)
+        assert ing.handle(TOPIC + "data", (good[:-1] + f', "other": [{bad}]}}').encode(), False, T0) == []
+        for kind in ("info", "metar", "health"):
+            assert ing.handle(TOPIC + kind, f'{{"sensors": [], "x": {bad}}}'.encode(), True, T0) == [], (kind, bad)
+    assert ing.handle(TOPIC + "data", data_msg(forecast="\ud800"), False, T0) == []
+    assert ing.handle(TOPIC + "metar", b"[" * 200_000, True, T0) == []
+    assert conn.execute("SELECT COUNT(*) FROM stations").fetchone()[0] == 0
+    assert ing.handle(TOPIC + "data", data_msg(), False, T0)
+
+
+def test_time_ahead_of_the_server(ing, conn):
+    # FR-3.4 since v1.6.1: such a reading stayed the latest one until its time came.
+    assert ing.handle(TOPIC + "data", data_msg(t=T0 + 10 * 365 * 86400), False, T0) == []
+    assert ing.handle(TOPIC + "data", data_msg(t=T0 + 301), False, T0) == []
+    assert ing.handle(TOPIC + "data", data_msg(t=T0 + 301, replayed=True), False, T0) == []
+    assert conn.execute("SELECT COUNT(*) FROM readings").fetchone()[0] == 0
+    assert ing.handle(TOPIC + "data", data_msg(t=T0 + 300), False, T0)  # clocks a little apart
+    assert ing.handle(TOPIC + "data", data_msg(t=T0 + 360), False, T0 + 360)
+    assert conn.execute("SELECT time FROM latest").fetchone()[0] == T0 + 360

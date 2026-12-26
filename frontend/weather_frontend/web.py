@@ -82,6 +82,8 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
     broadcaster = broadcaster or Broadcaster()
     limiter = auth.RateLimiter(cfg.login_max_failures, cfg.login_window_s)
     long_charts = LongCharts(cfg.time_zone, cfg.long_chart_cache_s)
+    password_checks = asyncio.Semaphore(auth.MAX_PARALLEL_CHECKS)
+    totals: dict[str, tuple[float, dict]] = {}  # per station: when counted, db.history_totals()
     local = threading.local()
     # FR-4.8 (since v1.0.4): the static files are linked with the version as a
     # query (`/static/style.css?v=1.0.4`), so every release reaches browsers
@@ -183,6 +185,13 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
             raise HTTPException(404, "Unknown station")
         return st
 
+    def history_totals(device_id: str) -> dict:
+        """Counted at most once per `history_totals_cache_s`."""
+        kept = totals.get(device_id)
+        if kept is None or time.monotonic() - kept[0] >= cfg.history_totals_cache_s:
+            kept = totals[device_id] = (time.monotonic(), db.history_totals(conn(), device_id))
+        return kept[1]
+
     # -- authentication (FR-2.x) ---------------------------------------------------
 
     @app.get("/login")
@@ -201,22 +210,27 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
         next_path = safe_next(str(form.get("next", "/")))
         address = client_address(request)
 
-        def attempt():
-            now = time.time()
-            if limiter.blocked(name, address, now):
-                return "blocked", None
-            if not name or not auth.verify(conn(), name, password):
-                limiter.failure(name, address, now)
-                return "failed", None
-            return "ok", auth.create_session(conn(), name, cfg.session_days, int(now))
+        now = time.time()
 
-        result, token = await run_in_threadpool(attempt)
-        if result == "blocked":
+        def attempt() -> str | None:
+            if not name or not auth.verify(conn(), name, password):
+                return None
+            return auth.create_session(conn(), name, cfg.session_days, int(time.time()))
+
+        # FR-2.6: counted before the slow password check, so parallel attempts count too.
+        if not limiter.begin(name, address, now):
             log.warning("Login refused (too many attempts) for %r from %s", name, address)
             return login_page(next_path, "Too many attempts, try again later", 429)
-        if result == "failed":
+        try:
+            async with password_checks:  # waits here, not in a thread that other requests need
+                token = await run_in_threadpool(attempt)
+        except Exception:
+            limiter.release(name, address, now)  # an error of the server, not a wrong password
+            raise
+        if token is None:
             log.warning("Failed login for %r from %s", name, address)
             return login_page(next_path, "Invalid user name or password", 401)
+        limiter.release(name, address, now)
         log.info("Login of %s from %s", name, address)
         response = RedirectResponse(next_path, status_code=303)
         set_session_cookie(response, token)
@@ -263,7 +277,9 @@ def create_app(cfg: Config, broadcaster: Broadcaster | None = None, background: 
     @app.get("/api/stations/{device_id}")
     def api_station(request: Request, device_id: str):
         user = api_user(request)
-        return no_store(JSONResponse(envelope(user, station=station_or_404(device_id))))
+        st = station_or_404(device_id)
+        st["history"] = history_totals(device_id)
+        return no_store(JSONResponse(envelope(user, station=st)))
 
     @app.get("/api/stations/{device_id}/charts")
     def api_charts(request: Request, device_id: str):

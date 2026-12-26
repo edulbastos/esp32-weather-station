@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import sqlite3
+import threading
 import time
 from collections import defaultdict, deque
 
@@ -140,13 +141,23 @@ def purge_sessions(conn: sqlite3.Connection, now: int) -> int:
 # -- rate limit (FR-2.6) -------------------------------------------------------------
 
 
+# Password checks at the same time; each one takes 64 MiB (NFR-1.3), further logins wait.
+MAX_PARALLEL_CHECKS = 1
+
+
 class RateLimiter:
-    """Failed logins per user name and per client address, kept in memory."""
+    """Failed logins per user name and per client address, kept in memory.
+
+    An attempt counts as a failure from its start (`begin()`) until it turns out
+    to be none (`release()`), so attempts sent at the same time cannot pass the
+    limit together.
+    """
 
     def __init__(self, max_failures: int, window_s: int) -> None:
         self.max_failures = max_failures
         self.window_s = window_s
         self._failures: dict[str, deque] = defaultdict(deque)
+        self._lock = threading.Lock()  # begin() and release() run in the event loop, prune() in a thread
 
     def _count(self, key: str, now: float) -> int:
         q = self._failures.get(key)
@@ -159,14 +170,31 @@ class RateLimiter:
             return 0
         return len(q)
 
-    def blocked(self, name: str, address: str, now: float) -> bool:
-        return (self._count("u:" + name.casefold(), now) >= self.max_failures
-                or self._count("a:" + address, now) >= self.max_failures)
+    @staticmethod
+    def _keys(name: str, address: str) -> tuple[str, str]:
+        return "u:" + name.casefold(), "a:" + address
+
+    def begin(self, name: str, address: str, now: float) -> bool:
+        """Counts an attempt; False if the name or the address is blocked."""
+        keys = self._keys(name, address)
+        with self._lock:
+            if any(self._count(key, now) >= self.max_failures for key in keys):
+                return False
+            for key in keys:
+                self._failures[key].append(now)
+            return True
+
+    def release(self, name: str, address: str, now: float) -> None:
+        """Takes back the attempt begun at `now`, which was not a failed login."""
+        with self._lock:
+            for key in self._keys(name, address):
+                q = self._failures.get(key)
+                if q and now in q:
+                    q.remove(now)
+                    if not q:
+                        del self._failures[key]
 
     def prune(self, now: float) -> None:
-        for key in list(self._failures):
-            self._count(key, now)
-
-    def failure(self, name: str, address: str, now: float) -> None:
-        self._failures["u:" + name.casefold()].append(now)
-        self._failures["a:" + address].append(now)
+        with self._lock:
+            for key in list(self._failures):
+                self._count(key, now)

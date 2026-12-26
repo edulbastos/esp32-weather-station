@@ -310,10 +310,14 @@ def get_station(conn: sqlite3.Connection, device_id: str) -> dict | None:
             (device_id,),
         )
     ]
-    first = conn.execute("SELECT MIN(time) AS t, COUNT(*) AS n FROM readings WHERE device_id = ?",
-                         (device_id,)).fetchone()
-    st["history"] = {"first": first["t"], "readings": first["n"]}
     return st
+
+
+def history_totals(conn: sqlite3.Connection, device_id: str) -> dict:
+    """First reading and number of readings; reads the whole index of the station, so not for every request."""
+    row = conn.execute("SELECT MIN(time) AS t, COUNT(*) AS n FROM readings WHERE device_id = ?",
+                       (device_id,)).fetchone()
+    return {"first": row["t"], "readings": row["n"]}
 
 
 def chart_period(conn: sqlite3.Connection, station: dict, hours: int, points: int, now: int,

@@ -83,6 +83,7 @@ class Config:
     log_throttle_s: int = 60  # FR-3.7
     time_zone: str = "America/Sao_Paulo"  # FR-5.5: days of the 30-day and 1-year charts
     long_chart_cache_s: int = 600  # FR-5.7
+    history_totals_cache_s: int = 60  # NFR-1.1: number of stored readings on the station page
     replay_notice_s: int = 30  # FR-3.12: chart reloads of open pages during a replay
     mqtt: MqttConfig = field(default_factory=MqttConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)

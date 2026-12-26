@@ -1,5 +1,8 @@
 import gzip
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -163,3 +166,57 @@ def test_healthz_without_broker(client):
     assert r.status_code == 503 and r.text == "broker not connected"
     client.app.state.broadcaster.mqtt_connected = True
     assert client.get("/healthz").text == "ok"
+
+
+def test_parallel_logins_are_limited(client, monkeypatch):
+    # FR-2.6 since v1.6.1: attempts sent at the same time all passed the limit.
+    lock, running, most = threading.Lock(), 0, 0
+
+    def slow_verify(conn, name, password):
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return False
+
+    monkeypatch.setattr(auth, "verify", slow_verify)
+    with ThreadPoolExecutor(20) as pool:
+        codes = list(pool.map(lambda _: login(client, password="wrong password").status_code, range(20)))
+    assert sorted(codes) == [401] * 5 + [429] * 15
+    assert most == auth.MAX_PARALLEL_CHECKS
+
+
+def test_only_failed_logins_count(client, monkeypatch):
+    for _ in range(8):
+        assert login(client).status_code == 303
+
+    def broken(*args):
+        raise RuntimeError("database locked")
+
+    with monkeypatch.context() as m:
+        m.setattr(auth, "verify", broken)
+        for _ in range(6):
+            with pytest.raises(RuntimeError):
+                login(client)
+    for _ in range(4):
+        assert login(client, password="wrong password").status_code == 401
+    assert login(client).status_code == 303  # a success neither counts nor clears the failures
+    assert login(client, password="wrong password").status_code == 401
+    assert login(client).status_code == 429
+
+
+def test_readings_counted_only_for_the_station_page(client, monkeypatch):
+    login(client)
+    calls = []
+    count = db.history_totals
+    monkeypatch.setattr(db, "history_totals", lambda *a: calls.append(a) or count(*a))
+    for path in ("/charts", "/charts/30d", "/history"):
+        assert client.get(f"/api/stations/{DEV}{path}").status_code == 200
+    assert not calls
+    for _ in range(3):
+        st = client.get(f"/api/stations/{DEV}").json()["station"]
+        assert st["history"] == {"first": T0, "readings": 5}
+    assert len(calls) == 1
