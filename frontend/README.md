@@ -19,6 +19,7 @@ Specification: [`../weather-frontend.md`](../weather-frontend.md). Releases are 
 | `weather_frontend/maintenance.py` | Session clean-up, retention, daily backup |
 | `weather_frontend/cli.py` | `weather-frontend` command (`serve`, `user`, `import`, `backup`, `alert`) |
 | `weather_frontend/pages/`, `static/` | HTML pages, style sheet, scripts (no external resources) |
+| `tools/backup-pull/` | Runs on a PC: daily copy of the newest backup over SSH |
 | `tests/` | `pytest` tests |
 | `config.example.toml` | Example configuration with every setting and its default |
 | `weather-frontend.service` | systemd unit |
@@ -234,6 +235,67 @@ sudo -u weather-frontend /opt/weather-frontend/venv/bin/python -c 'import sqlite
 systemctl start weather-frontend
 ls -lh /var/lib/weather-frontend/weather.db
 ```
+
+### Copy the backups to a PC (optional)
+
+The 7 daily backups lie on the same server as the database. `tools/backup-pull/` copies the newest one to a Linux PC once a day, so the history survives the loss of the server. The PC fetches it over SSH with a key of its own, which can do nothing on the server but send that file; the server holds no access to the PC.
+
+**1. On the PC**, in the checkout of this repository, create the key and install the files:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C weather-backup -f ~/.ssh/id_weather_backup
+install -D -m 755 frontend/tools/backup-pull/fetch_backup.py ~/.local/bin/weather-fetch-backup
+install -D -m 644 -t ~/.config/systemd/user frontend/tools/backup-pull/weather-backup.service frontend/tools/backup-pull/weather-backup.timer
+cat ~/.ssh/id_weather_backup.pub
+```
+
+Add to `~/.ssh/config`, where `<user>` and `<server>` are your SSH login on the server:
+
+```
+Host weather-backup
+    HostName <server>
+    User <user>
+    IdentityFile ~/.ssh/id_weather_backup
+    IdentitiesOnly yes
+```
+
+**2. On the server**, as root, let `<user>` read the backups:
+
+```sh
+usermod -aG weather-frontend <user>
+```
+
+The group also lets `<user>` read `config.toml` with the broker password, so use the account of an administrator. Then add **one line** to `.ssh/authorized_keys` in the home directory of `<user>`, ending with the public key printed in step 1:
+
+```
+restrict,command="cd /var/lib/weather-frontend/backup && tar -czf - \"$(ls weather-*.db | tail -n 1)\"" ssh-ed25519 AAAA... weather-backup
+```
+
+**3. On the PC**, copy once by hand, then switch the daily copy on:
+
+```sh
+~/.local/bin/weather-fetch-backup
+systemctl --user daemon-reload
+systemctl --user enable --now weather-backup.timer
+```
+
+Check: the first command prints the file, its number of readings and `intact`; `systemctl --user list-timers` shows the next run, and `journalctl --user -u weather-backup` the results.
+
+*   **When:** daily at 09:00; a day missed because the PC was off is made up for at the next login, and without a connection it is tried again every 15 minutes, up to 8 times.
+*   **Where:** `~/weather-backup`, the last 30 copies, readable only by you, since they hold the user names and password hashes. Each copy is checked with SQLite before it is kept. Other values: `weather-fetch-backup --help`, set in `ExecStart` of the service.
+*   **Warning:** a desktop notification appears when the newest copy is older than 3 days, whether the PC or the backup on the server is the cause.
+
+**Restoring a copy** on the server, as root, with the file copied to `/root`:
+
+```sh
+systemctl stop weather-frontend
+cd /var/lib/weather-frontend
+mkdir -p old && mv weather.db* old/
+install -o weather-frontend -g weather-frontend -m 640 /root/weather-YYYYMMDD-HHMMSS.db weather.db
+systemctl start weather-frontend
+```
+
+Delete `old/` once the page shows the history again. The readings since the backup can be imported from the `history.csv` of the stations.
 
 ### Troubleshooting
 

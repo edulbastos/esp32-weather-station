@@ -1,0 +1,13 @@
+# systemd user unit on the PC: copies the newest backup of the weather frontend.
+# Install: frontend/README.md, "Copy the backups to a PC".
+[Unit]
+Description=Copy the weather station backup from the server
+# Without a connection (e.g. just after start-up): again every 15 minutes, 8 times.
+StartLimitIntervalSec=12h
+StartLimitBurst=8
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/bin/weather-fetch-backup
+Restart=on-failure
+RestartSec=15min

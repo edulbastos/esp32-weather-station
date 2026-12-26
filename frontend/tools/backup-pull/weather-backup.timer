@@ -1,0 +1,11 @@
+# Once a day; a day missed because the PC was off is made up for at the next login.
+[Unit]
+Description=Daily copy of the weather station backup
+
+[Timer]
+OnCalendar=*-*-* 09:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
